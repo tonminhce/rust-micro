@@ -1,17 +1,13 @@
 <div align="center">
 
 # 🦀 Rust Microservice Starter Kit
-  [![Status](https://img.shields.io/badge/status-active-success.svg)]() 
-  [![GitHub Issues](https://img.shields.io/github/issues/benborla/rust-microservice-starter-kit.svg)](https://github.com/benborla/rust-microservice-starter-kit/issues)
-  [![GitHub Pull Requests](https://img.shields.io/github/issues-pr/benborla/rust-microservice-starter-kit.svg)](https://github.com/benborla/rust-microservice-starter-kit/pulls)
-  [![License](https://img.shields.io/badge/license-MIT-blue.svg)](/LICENSE)
 
 </div>
 
 ---
 
 <p align="center"> 
-A high-performance, type-safe, and memory-safe microservice starter kit built with Rust. This starter kit provides a robust foundation for building efficient APIs, leveraging the power and safety of Rust along with the Axum web framework and Neon for serverless PostgreSQL database interactions.
+A high-performance, type-safe, and memory-safe microservice starter kit built with Rust. This starter kit provides a robust foundation for building efficient APIs, leveraging the power and safety of Rust along with the Axum web framework, gRPC, a Kong gateway and PostgreSQL (one database per service).
 </p>
 
 ## 📝 Table of Contents
@@ -28,8 +24,6 @@ A high-performance, type-safe, and memory-safe microservice starter kit built wi
 
 ## 🧐 About <a name="about"></a>
 This Rust Microservice Starter Kit provides a solid foundation for building high-performance, type-safe, and memory-safe microservices. It harnesses the power of Rust along with modern frameworks and tools to ensure robust and efficient API development.
-
-**Visit Demo:** https://rust-microservice-starter-kit.fly.dev/
 
 ###
 
@@ -290,4 +284,5 @@ You can deploy this project using [Fly.io](https://fly.io/).
 
 ## ✍️ Authors <a name="authors"></a>
 
-- [@benborla](https://github.com/benborla) - Idea & Initial work
+- [@tonminhce](https://github.com/tonminhce) - Maintainer of this repository
+- [@benborla](https://github.com/benborla) - Original starter kit this project is based on (MIT OR Apache-2.0)

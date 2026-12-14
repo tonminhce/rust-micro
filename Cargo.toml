@@ -3,12 +3,12 @@ name = "rust_microservice_starter_kit"
 version = "0.1.0"
 edition = "2021"
 publish = false
-authors = ["benborla@icloud.com"]
+authors = ["tonminhce", "benborla@icloud.com"]
 description = "A high-performance, type-safe Microservice built with Rust"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-repository = "https://github.com/benborla/rust-microservice-starter-kit/"
-homepage = "https://github.com/benborla/rust-microservice-starter-kit/"
+repository = "https://github.com/tonminhce/rust-micro"
+homepage = "https://github.com/tonminhce/rust-micro"
 keywords = ["microservice", "rust", "web", "api", "open-source"]
 categories = ["web-programming", "development-tools"]
 

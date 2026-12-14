@@ -79,7 +79,7 @@ services:
     restart: "no"
 
   feature-flags:
-    image: benborla/rust-microservice-starter-kit:latest
+    image: tonminhce/rust-micro-feature-flags:latest
     build:
       context: .
       dockerfile: Dockerfile
