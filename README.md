@@ -159,9 +159,12 @@ Also: `POST /api/v1/users/me/password` (needs the current password; revokes all 
 **Keys and rotation**
 - Every token carries a `kid`. Verifiers load all `<kid>.pem` files from `JWT_PUBLIC_KEYS_DIR` (or a single
   `JWT_PUBLIC_KEY(_FILE)` + `JWT_KEY_ID`). Tokens with an unknown or missing `kid` are rejected.
-- Rotate: (1) add `<new>.pem` to the public key directory of every service and restart them (keys are read at startup);
-  (2) switch user-service to `JWT_KEY_ID=<new>` + the new private key; (3) after one access-token TTL (15 min)
-  delete the old public key. Access tokens signed with the old key keep working until then.
+- Services re-scan `JWT_PUBLIC_KEYS_DIR` every `JWT_KEYS_RELOAD_SECS` (30), so public keys need **no restart**; a corrupt
+  or empty directory is ignored and the previous keys stay in force.
+- Rotate: (1) add `<new>.pem` to the public key directory; (2) restart user-service only, with `JWT_KEY_ID=<new>` and
+  the new private key (the signing key is read at startup; compose: `JWT_KEY_ID=v2 JWT_PRIVATE_KEY_NAME=v2-private
+  docker compose up -d user-service`); (3) after one access-token TTL (15 min) delete the old public key file. Tokens
+  signed with the old key keep working until then, and stop working within one reload interval after deletion.
 - `docker compose` generates a dev key pair `v1` on first run. Beyond local dev, supply keys from a secret manager and
   change the bootstrap admin password.
 

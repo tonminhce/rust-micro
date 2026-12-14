@@ -200,7 +200,9 @@ impl TokenIssuer {
 }
 
 pub struct TokenVerifier {
-    keys: HashMap<String, DecodingKey>,
+    keys: std::sync::RwLock<HashMap<String, DecodingKey>>,
+    /// Set when keys come from a directory; enables `reload` / `watch_dir`.
+    dir: Option<std::path::PathBuf>,
     validation: Validation,
 }
 
@@ -214,12 +216,7 @@ impl TokenVerifier {
         if keys.is_empty() {
             return Err(AuthError::Config("no public keys configured".into()));
         }
-        let mut parsed = HashMap::new();
-        for (kid, pem) in keys {
-            let key = DecodingKey::from_rsa_pem(pem)
-                .map_err(|err| AuthError::Config(format!("invalid RSA public key '{kid}': {err}")))?;
-            parsed.insert(kid.clone(), key);
-        }
+        let parsed = parse_keys(keys)?;
 
         // Only RS256 is accepted. Issuer, audience, subject and expiry are all mandatory.
         let mut validation = Validation::new(Algorithm::RS256);
@@ -229,26 +226,77 @@ impl TokenVerifier {
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
 
         Ok(Self {
-            keys: parsed,
+            keys: std::sync::RwLock::new(parsed),
+            dir: None,
             validation,
         })
     }
 
+    /// Trust every `<kid>.pem` in `dir`; `reload` / `watch_dir` then follow changes.
+    pub fn from_dir(dir: &Path, settings: &JwtSettings) -> Result<Self, AuthError> {
+        let mut verifier = Self::from_keys(&read_key_dir(dir)?, settings)?;
+        verifier.dir = Some(dir.to_path_buf());
+        Ok(verifier)
+    }
+
+    /// Re-read the key directory. On any error the previous keys stay in force, so a
+    /// half-written file can never lock everybody out. Returns the trusted key ids.
+    pub fn reload(&self) -> Result<Vec<String>, AuthError> {
+        let dir = self
+            .dir
+            .as_deref()
+            .ok_or_else(|| AuthError::Config("verifier was not built from a key directory".into()))?;
+        let parsed = parse_keys(&read_key_dir(dir)?)?;
+        let mut ids: Vec<String> = parsed.keys().cloned().collect();
+        ids.sort_unstable();
+        *self.keys.write().unwrap_or_else(|e| e.into_inner()) = parsed;
+        Ok(ids)
+    }
+
+    /// Poll the key directory every `interval` on a background thread, so a new
+    /// `<kid>.pem` is trusted (and a deleted one dropped) without a restart.
+    /// No-op when the verifier was not built from a directory.
+    pub fn watch_dir(self: &std::sync::Arc<Self>, interval: std::time::Duration) {
+        if self.dir.is_none() {
+            return;
+        }
+        let verifier = std::sync::Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut last: Vec<String> = Vec::new();
+            loop {
+                std::thread::sleep(interval);
+                let Some(verifier) = verifier.upgrade() else { return };
+                match verifier.reload() {
+                    Ok(ids) if ids != last => {
+                        if !last.is_empty() {
+                            tracing::info!(keys = ?ids, "JWT public keys reloaded");
+                        }
+                        last = ids;
+                    }
+                    Ok(_) => {}
+                    Err(err) => tracing::warn!("JWT key reload failed, keeping old keys: {err}"),
+                }
+            }
+        });
+    }
+
     /// Either `JWT_PUBLIC_KEYS_DIR` (every `<kid>.pem` in it is trusted; use this to
     /// rotate keys) or a single key from `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_FILE` with
-    /// the id `JWT_KEY_ID` (default `v1`). Keys are read once, at startup.
+    /// the id `JWT_KEY_ID` (default `v1`). With a directory, call `watch_dir` to pick up changes at runtime.
     pub fn from_env() -> Result<Self, AuthError> {
         let settings = JwtSettings::from_env();
-        let keys = match env::var("JWT_PUBLIC_KEYS_DIR") {
-            Ok(dir) => read_key_dir(Path::new(&dir))?,
-            Err(_) => vec![(key_id_from_env(), pem_from_env("JWT_PUBLIC_KEY")?)],
-        };
-        Self::from_keys(&keys, &settings)
+        match env::var("JWT_PUBLIC_KEYS_DIR") {
+            Ok(dir) => Self::from_dir(Path::new(&dir), &settings),
+            Err(_) => Self::from_keys(
+                &[(key_id_from_env(), pem_from_env("JWT_PUBLIC_KEY")?)],
+                &settings,
+            ),
+        }
     }
 
     /// Ids of the trusted keys (for startup logging).
-    pub fn key_ids(&self) -> Vec<&str> {
-        let mut ids: Vec<&str> = self.keys.keys().map(String::as_str).collect();
+    pub fn key_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.keys.read().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
         ids.sort_unstable();
         ids
     }
@@ -262,12 +310,23 @@ impl TokenVerifier {
         let header = decode_header(token).map_err(|err| reject(&err))?;
         // A token must say which key signed it, and that key must be one we trust.
         let kid = header.kid.ok_or_else(|| reject(&"missing kid"))?;
-        let key = self.keys.get(&kid).ok_or_else(|| reject(&"unknown kid"))?;
+        let keys = self.keys.read().unwrap_or_else(|e| e.into_inner());
+        let key = keys.get(&kid).ok_or_else(|| reject(&"unknown kid"))?;
 
         decode::<Claims>(token, key, &self.validation)
             .map(|data| data.claims)
             .map_err(|err| reject(&err))
     }
+}
+
+fn parse_keys(keys: &[(String, Vec<u8>)]) -> Result<HashMap<String, DecodingKey>, AuthError> {
+    let mut parsed = HashMap::new();
+    for (kid, pem) in keys {
+        let key = DecodingKey::from_rsa_pem(pem)
+            .map_err(|err| AuthError::Config(format!("invalid RSA public key '{kid}': {err}")))?;
+        parsed.insert(kid.clone(), key);
+    }
+    Ok(parsed)
 }
 
 fn read_key_dir(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, AuthError> {

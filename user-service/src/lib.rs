@@ -27,6 +27,10 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
     let issuer = Arc::new(TokenIssuer::from_env().map_err(|e| AppError::Config(e.to_string()))?);
     let verifier =
         Arc::new(TokenVerifier::from_env().map_err(|e| AppError::Config(e.to_string()))?);
+    // Pick up added/removed `<kid>.pem` files without a restart (key rotation).
+    verifier.watch_dir(std::time::Duration::from_secs(
+        std::env::var("JWT_KEYS_RELOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(30),
+    ));
 
     let db = db::connect(&config.database_url).await?;
     Migrator::up(&db, None).await?;

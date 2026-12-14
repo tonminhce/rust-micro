@@ -254,3 +254,35 @@ async fn admin_routes_reject_plain_users_with_403() {
     assert_eq!(status("/admin", Some(user)).await, StatusCode::FORBIDDEN);
     assert_eq!(status("/admin", Some(admin)).await, StatusCode::OK);
 }
+
+#[test]
+fn reload_picks_up_new_keys_and_keeps_old_ones_on_errors() {
+    let dir = std::env::temp_dir().join(format!("jwt-reload-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("test-1.pem"), testing::TEST_PUBLIC_KEY).unwrap();
+
+    let verifier = TokenVerifier::from_dir(&dir, &testing::settings()).unwrap();
+    let t1 = testing::token(1, Role::User);
+    let t2 = testing::issuer_2(Duration::from_secs(900)).issue("2", Role::User).unwrap();
+    assert!(verifier.verify(&t1).is_ok());
+    assert!(verifier.verify(&t2).is_err(), "second key not trusted yet");
+
+    // A new key appears: trusted after reload, no restart.
+    std::fs::write(dir.join("test-2.pem"), testing::TEST_PUBLIC_KEY_2).unwrap();
+    assert_eq!(verifier.reload().unwrap(), vec!["test-1", "test-2"]);
+    assert!(verifier.verify(&t2).is_ok());
+
+    // A corrupt file must not wipe the trusted set.
+    std::fs::write(dir.join("test-3.pem"), b"garbage").unwrap();
+    assert!(verifier.reload().is_err());
+    assert!(verifier.verify(&t1).is_ok() && verifier.verify(&t2).is_ok());
+
+    // Removing the old key revokes tokens signed with it.
+    std::fs::remove_file(dir.join("test-3.pem")).unwrap();
+    std::fs::remove_file(dir.join("test-1.pem")).unwrap();
+    verifier.reload().unwrap();
+    assert!(verifier.verify(&t1).is_err());
+    assert!(verifier.verify(&t2).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}

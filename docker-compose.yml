@@ -80,6 +80,7 @@ services:
       # Verify-only: this service never sees the private key.
       # One <kid>.pem per trusted key: dropping in a new file is how keys are rotated.
       JWT_PUBLIC_KEYS_DIR: /keys/public
+      JWT_KEYS_RELOAD_SECS: "3"
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
     volumes:
@@ -115,9 +116,10 @@ services:
       FEATURE_FLAGS_GRPC_URL: http://feature-flags:50051
       FEATURE_FLAGS_TIMEOUT_MS: "2000"
       PORT: "3001"
-      JWT_PRIVATE_KEY_FILE: /keys/private/private.pem
-      JWT_KEY_ID: v1
+      JWT_PRIVATE_KEY_FILE: /keys/private/${JWT_PRIVATE_KEY_NAME:-private}.pem
+      JWT_KEY_ID: ${JWT_KEY_ID:-v1}
       JWT_PUBLIC_KEYS_DIR: /keys/public
+      JWT_KEYS_RELOAD_SECS: "3"
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
       LOGIN_MAX_FAILED_ATTEMPTS: "5"
