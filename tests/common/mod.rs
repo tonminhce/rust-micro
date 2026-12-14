@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 pub mod feature_flag_mock;
 
 use axum::body::to_bytes;

@@ -1,7 +1,7 @@
 mod common;
 
 use axum::{http::StatusCode, Router};
-use common::{body_json, get, post_json, register_body, FakeFlags, FlagState, PASSWORD};
+use common::{get, post_json, register_body, FakeFlags, FlagState, PASSWORD};
 use jwt_auth::{testing, MemoryRevocation};
 use sea_orm::Database;
 use sea_orm_migration::MigratorTrait;

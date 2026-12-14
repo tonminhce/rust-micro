@@ -1,7 +1,7 @@
 use crate::{AuthError, Claims, Role, TokenVerifier};
 use axum::{
     extract::{Request, State},
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -9,14 +9,28 @@ use axum::{
 use serde_json::json;
 use std::sync::Arc;
 
-fn reject(status: StatusCode, message: &str) -> Response {
-    let mut response = (status, Json(json!({ "error": message }))).into_response();
-    if status == StatusCode::UNAUTHORIZED {
-        response
-            .headers_mut()
-            .insert(header::WWW_AUTHENTICATE, "Bearer".parse().unwrap());
+#[derive(Clone, Copy)]
+struct Denied {
+    status: StatusCode,
+    message: &'static str,
+}
+
+impl Denied {
+    const fn new(status: StatusCode, message: &'static str) -> Self {
+        Self { status, message }
     }
-    response
+}
+
+impl IntoResponse for Denied {
+    fn into_response(self) -> Response {
+        let mut response = (self.status, Json(json!({ "error": self.message }))).into_response();
+        if self.status == StatusCode::UNAUTHORIZED {
+            response
+                .headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        response
+    }
 }
 
 fn bearer_token(request: &Request) -> Option<&str> {
@@ -25,20 +39,23 @@ fn bearer_token(request: &Request) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
 }
 
-fn token_of(request: &Request) -> Result<String, Response> {
+fn token_of(request: &Request) -> Result<String, Denied> {
     bearer_token(request)
         .map(str::to_owned)
-        .ok_or_else(|| reject(StatusCode::UNAUTHORIZED, "missing bearer token"))
+        .ok_or(Denied::new(StatusCode::UNAUTHORIZED, "missing bearer token"))
 }
 
-async fn claims_of(token: Result<String, Response>, verifier: &TokenVerifier) -> Result<Claims, Response> {
+async fn claims_of(
+    token: Result<String, Denied>,
+    verifier: &TokenVerifier,
+) -> Result<Claims, Denied> {
     let token = token?;
     verifier.verify_active(&token).await.map_err(|err| match err {
-        AuthError::RevocationUnavailable(_) => reject(
+        AuthError::RevocationUnavailable(_) => Denied::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "token validation temporarily unavailable",
         ),
-        _ => reject(StatusCode::UNAUTHORIZED, "invalid or expired token"),
+        _ => Denied::new(StatusCode::UNAUTHORIZED, "invalid or expired token"),
     })
 }
 
@@ -52,7 +69,7 @@ pub async fn authenticate(
             request.extensions_mut().insert(claims);
             next.run(request).await
         }
-        Err(response) => response,
+        Err(denied) => denied.into_response(),
     }
 }
 
@@ -66,7 +83,7 @@ pub async fn require_admin(
             request.extensions_mut().insert(claims);
             next.run(request).await
         }
-        Ok(_) => reject(StatusCode::FORBIDDEN, "admin role required"),
-        Err(response) => response,
+        Ok(_) => Denied::new(StatusCode::FORBIDDEN, "admin role required").into_response(),
+        Err(denied) => denied.into_response(),
     }
 }
