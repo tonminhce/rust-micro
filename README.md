@@ -36,7 +36,8 @@ This Rust Microservice Starter Kit provides a solid foundation for building high
 ### Key Features <a name="key-features"></a>
 - **Rust**: A language empowering everyone to build reliable and efficient software.
 - **Axum**: A modular web framework built with Tokio, Tower, and Hyper.
-- **Neon**: 🚀 Supercharge your development with Neon's serverless PostgreSQL! Enjoy lightning-fast performance, effortless scaling, and a generous free tier. Say goodbye to database management hassles and hello to the future of PostgreSQL! 🌟
+- **PostgreSQL** (Neon or any Postgres): each service owns its own database.
+- **Microservices**: Kong gateway, gRPC between services, JWT RS256 auth with key rotation and instant revocation.
 - **High Performance**: Optimized for speed and efficiency.
 - **Type Safety**: Leveraging Rust's strong type system to prevent runtime errors.
 - **Memory Safety**: Rust's ownership model ensures memory safety without garbage collection.
@@ -109,14 +110,19 @@ The server should now be running on `http://localhost:3000`.
 client ──REST──> Kong gateway :8000 ──> feature-flags :3000 (REST) ──> feature-flags-db
                                     └─> user-service  :3001 (REST) ──> user-db
                  user-service ──gRPC (internal network only)──> feature-flags :50051
+                 user-service, feature-flags ──> Redis (access-token revocation)
+                 user-service ──SMTP──> Mailpit (dev mail catcher, inbox on http://localhost:8025)
 ```
 
-| Service | Where | Owns | Notes |
+| Service / crate | Where | Owns | Notes |
 |---|---|---|---|
 | feature-flags | repo root (`src/`) | `feature_flag` table | REST on :3000 and gRPC on :50051 in one process. Migrations are a separate job (`migration/`) |
-| user-service | [user-service/](user-service/) | `users` table | Runs its own migrations at startup. `POST /api/v1/users` is allowed only while `allow_site_registration` is on |
+| user-service | [user-service/](user-service/) | `users`, `refresh_tokens`, `email_tokens` | Runs its own migrations at startup. Sign-up, login, refresh, password change/reset, e-mail verification |
+| jwt-auth | [auth/](auth/) | nothing | RS256 issue/verify, axum middleware, gRPC interceptor, Redis revocation |
+| observability | [observability/](observability/) | nothing | `RUST_LOG` / JSON logs, Prometheus `/metrics` |
 | proto | [proto/](proto/) | nothing | Shared gRPC contract ([feature_flags.proto](proto/feature_flags/v1/feature_flags.proto)); generated code only |
 | gateway | [gateway/kong.yml](gateway/kong.yml) | nothing | Kong DB-less: routing, rate limiting, request size limit, `X-Request-ID` |
+| redis, mailpit | compose | nothing | Revocation marks (AOF); dev-only SMTP sink |
 
 Rules: each service has its own database; external clients use REST through the gateway only;
 services call each other over gRPC on the Docker network (never published to the host).
@@ -244,30 +250,18 @@ TLS uses rustls, so no OpenSSL or Perl is required on any platform.
 
 ```
 ./rust-microservice-starter-kit
-├── src
-│   ├── api
-│   │   ├── handlers
-│   │   ├── mod.rs
-│   │   └── routes.rs
-│   ├── config.rs  
-│   ├── db
-│   │   └── mod.rs
-│   ├── error.rs
-│   ├── lib.rs
-│   ├── main.rs
-│   ├── models  
-│   │   ├── mod.rs
-│   │   └── prelude.rs
-│   └── services
-│       └── mod.rs
-├── migration
-│   └── src 
-│       └── ...
-├── tests
-│   ├── api_tests.rs
-│   └── common
-│       └── mod.rs
-├── ...
+├── src/                  feature-flags service (REST + gRPC), api / models / services
+├── user-service/         identity service: src/{api,services,models,migration,mailer.rs,password.rs}, tests/
+├── auth/                 jwt-auth crate: tokens, middleware, gRPC interceptor, revocation, test fixtures
+├── observability/        logging + metrics crate
+├── proto/                shared .proto + generated code
+├── migration/            feature-flags schema job (own Cargo.lock)
+├── gateway/kong.yml      Kong DB-less configuration
+├── tests/                feature-flags integration tests (REST, gRPC)
+├── docker-compose.yml          dev stack (secrets from .env, see .env.example)
+├── docker-compose.secure.yml   overlay: TLS+password Redis, STARTTLS SMTP
+├── deny.toml             cargo-deny policy
+└── .github/workflows/rust.yml  CI: build+test (Postgres, Redis), aws-lc build, cargo-deny
 ```
 
 ## 🔧 Running Tests <a name="running-tests"></a>
