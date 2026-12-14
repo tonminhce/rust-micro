@@ -26,7 +26,31 @@ services:
         paths:
           - /api/v1/users
         strip_path: false
-      # Login/refresh/logout: tighter limit against password guessing and token brute force.
+      # Tighter than the rest of /auth: password guessing, and someone deliberately
+      # locking a known username out. The owner can always recover via forgot-password.
+      - name: auth-login
+        paths:
+          - /api/v1/auth/login
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 10
+              policy: local
+              limit_by: ip
+      # Each call can send a mail: keep it from being used to spam an inbox.
+      - name: auth-mail
+        paths:
+          - /api/v1/auth/forgot-password
+          - /api/v1/auth/resend-verification
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 5
+              policy: local
+              limit_by: ip
+      # Refresh/logout/reset/verify: tighter limit against token brute force.
       - name: auth-api
         paths:
           - /api/v1/auth

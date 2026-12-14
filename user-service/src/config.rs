@@ -16,6 +16,8 @@ pub struct Config {
     pub login_policy: LoginPolicy,
     /// How often expired refresh tokens are deleted (`REFRESH_PURGE_INTERVAL_SECS`).
     pub purge_interval_secs: u64,
+    /// Public base URL used in mailed links (`APP_BASE_URL`).
+    pub app_base_url: String,
     /// If all set, an admin account is created at startup when it does not exist yet.
     pub bootstrap_admin: Option<BootstrapAdmin>,
 }
@@ -86,6 +88,8 @@ impl Config {
             refresh_ttl_secs,
             login_policy,
             purge_interval_secs,
+            app_base_url: env::var("APP_BASE_URL")
+                .unwrap_or_else(|_| "http://localhost:8000".to_string()),
             bootstrap_admin,
         })
     }

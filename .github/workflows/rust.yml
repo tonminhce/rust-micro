@@ -28,6 +28,16 @@ jobs:
           --health-timeout 3s
           --health-retries 10
 
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
     - uses: actions/checkout@v7
     - name: Build
@@ -36,6 +46,7 @@ jobs:
       # --include-ignored also runs the PostgreSQL integration tests.
       env:
         TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/test
+        TEST_REDIS_URL: redis://localhost:6379
       run: cargo test --workspace --verbose -- --include-ignored
     - name: Test with the aws-lc-rs JWT backend (the one the Docker images use)
       run: cargo test -p jwt-auth -p user-service --no-default-features --features aws-lc --verbose

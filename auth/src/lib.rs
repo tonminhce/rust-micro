@@ -13,10 +13,14 @@
 #[cfg(feature = "grpc")]
 pub mod grpc;
 mod middleware;
+mod revocation;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
 pub use middleware::{authenticate, require_admin};
+#[cfg(feature = "redis")]
+pub use revocation::RedisRevocation;
+pub use revocation::{MemoryRevocation, RevocationStore};
 
 use jsonwebtoken::{
     decode, decode_header, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation,
@@ -37,6 +41,9 @@ pub enum AuthError {
     Issue(String),
     #[error("invalid or expired token")]
     InvalidToken,
+    /// The revocation store could not be reached, so the token cannot be vouched for.
+    #[error("token revocation check unavailable: {0}")]
+    RevocationUnavailable(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +211,14 @@ pub struct TokenVerifier {
     /// Set when keys come from a directory; enables `reload` / `watch_dir`.
     dir: Option<std::path::PathBuf>,
     validation: Validation,
+    revocation: Option<Revocation>,
+}
+
+struct Revocation {
+    store: std::sync::Arc<dyn RevocationStore>,
+    /// If the store is down: `false` rejects the request (fail closed, the default),
+    /// `true` accepts tokens that passed signature checks.
+    fail_open: bool,
 }
 
 impl TokenVerifier {
@@ -229,7 +244,19 @@ impl TokenVerifier {
             keys: std::sync::RwLock::new(parsed),
             dir: None,
             validation,
+            revocation: None,
         })
+    }
+
+    /// Also check every user access token against `store` in [`Self::verify_active`].
+    /// `fail_open` decides what happens when the store is unreachable.
+    pub fn with_revocation(
+        mut self,
+        store: std::sync::Arc<dyn RevocationStore>,
+        fail_open: bool,
+    ) -> Self {
+        self.revocation = Some(Revocation { store, fail_open });
+        self
     }
 
     /// Trust every `<kid>.pem` in `dir`; `reload` / `watch_dir` then follow changes.
@@ -316,6 +343,35 @@ impl TokenVerifier {
         decode::<Claims>(token, key, &self.validation)
             .map(|data| data.claims)
             .map_err(|err| reject(&err))
+    }
+}
+
+impl TokenVerifier {
+    /// [`Self::verify`] plus the revocation check. Service tokens are short-lived and are
+    /// never revoked individually, so they skip the store.
+    pub async fn verify_active(&self, token: &str) -> Result<Claims, AuthError> {
+        let claims = self.verify(token)?;
+        let Some(revocation) = &self.revocation else {
+            return Ok(claims);
+        };
+        if claims.role == Role::Service {
+            return Ok(claims);
+        }
+        match revocation.store.not_before(&claims.sub).await {
+            Ok(Some(cutoff)) if claims.iat < cutoff => {
+                tracing::debug!(sub = %claims.sub, "token rejected: revoked");
+                Err(AuthError::InvalidToken)
+            }
+            Ok(_) => Ok(claims),
+            Err(err) if revocation.fail_open => {
+                tracing::warn!("revocation store unavailable, failing open: {err}");
+                Ok(claims)
+            }
+            Err(err) => {
+                tracing::error!("revocation store unavailable, failing closed: {err}");
+                Err(AuthError::RevocationUnavailable(err.to_string()))
+            }
+        }
     }
 }
 

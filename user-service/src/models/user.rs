@@ -19,6 +19,8 @@ pub struct Model {
     pub failed_attempts: i32,
     /// Unix seconds until which logins are refused; 0 when not locked.
     pub locked_until: i64,
+    /// True once the owner has proven control of `email` (verification link or reset).
+    pub email_verified: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -33,6 +35,7 @@ pub struct UserResponse {
     pub username: String,
     pub email: String,
     pub role: String,
+    pub email_verified: bool,
 }
 
 impl From<Model> for UserResponse {
@@ -42,6 +45,7 @@ impl From<Model> for UserResponse {
             username: user.username,
             email: user.email,
             role: user.role,
+            email_verified: user.email_verified,
         }
     }
 }

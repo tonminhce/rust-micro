@@ -26,6 +26,32 @@ services:
       - jwt_public:/public
     restart: "no"
 
+  # Shared by user-service (writes) and every verifying service (reads): holds one
+  # "tokens issued before T are revoked" number per signed-out user, each expiring on its own.
+  # Internal network only; add `requirepass` / TLS before using it outside local dev.
+  redis:
+    image: redis:alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Dev mail catcher: SMTP on :1025 (internal), web inbox on http://localhost:8025.
+  # Nothing is ever delivered to the outside.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   gateway:
     image: kong:3.9.5
     environment:
@@ -83,9 +109,14 @@ services:
       JWT_KEYS_RELOAD_SECS: "3"
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
+      # Immediate revocation of access tokens. If Redis is down, requests are refused (503).
+      REDIS_URL: redis://redis:6379
+      REVOCATION_FAIL_OPEN: "false"
     volumes:
       - jwt_public:/keys/public:ro
     depends_on:
+      redis:
+        condition: service_healthy
       feature-flags-migrate:
         condition: service_completed_successfully
       jwt-keygen:
@@ -125,6 +156,14 @@ services:
       LOGIN_MAX_FAILED_ATTEMPTS: "5"
       LOGIN_LOCK_SECS: "900"
       REFRESH_PURGE_INTERVAL_SECS: "3600"
+      REDIS_URL: redis://redis:6379
+      REVOCATION_FAIL_OPEN: "false"
+      # Mail goes to Mailpit (plain SMTP, dev only). Real relay: SMTP_TLS=starttls + credentials.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: none
+      MAIL_FROM: no-reply@example.com
+      APP_BASE_URL: http://localhost:8000
       JWT_ACCESS_TTL_SECS: "900"
       JWT_REFRESH_TTL_SECS: "604800"
       # Dev-only admin, created on first start if missing. Change it before any real use.
@@ -137,6 +176,10 @@ services:
     depends_on:
       user-db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
       feature-flags:
         condition: service_started
       jwt-keygen:
@@ -147,3 +190,4 @@ volumes:
   user_data:
   jwt_private:
   jwt_public:
+  redis_data:

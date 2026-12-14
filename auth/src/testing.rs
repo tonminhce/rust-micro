@@ -1,7 +1,7 @@
 //! Test helpers. The key pairs below are throwaway fixtures committed on purpose; they
 //! protect nothing. Enabled only through the `test-util` feature.
 
-use crate::{JwtSettings, Role, TokenIssuer, TokenVerifier};
+use crate::{JwtSettings, RevocationStore, Role, TokenIssuer, TokenVerifier};
 use std::{sync::Arc, time::Duration};
 
 pub const TEST_PRIVATE_KEY: &str = include_str!("../testdata/test_private.pem");
@@ -34,6 +34,18 @@ pub fn verifier() -> Arc<TokenVerifier> {
     Arc::new(
         TokenVerifier::from_keys(&[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())], &settings())
             .unwrap(),
+    )
+}
+
+/// Trusts only the first key and also consults `store` for revoked users.
+pub fn verifier_with_revocation(
+    store: Arc<dyn RevocationStore>,
+    fail_open: bool,
+) -> Arc<TokenVerifier> {
+    Arc::new(
+        TokenVerifier::from_keys(&[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())], &settings())
+            .unwrap()
+            .with_revocation(store, fail_open),
     )
 }
 

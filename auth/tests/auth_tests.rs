@@ -286,3 +286,129 @@ fn reload_picks_up_new_keys_and_keeps_old_ones_on_errors() {
     assert!(verifier.verify(&t2).is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---------- revocation ----------
+
+use async_trait::async_trait;
+use jwt_auth::{AuthError, MemoryRevocation, RevocationStore};
+use std::sync::Arc;
+
+struct DownStore;
+
+#[async_trait]
+impl RevocationStore for DownStore {
+    async fn not_before(&self, _: &str) -> Result<Option<u64>, AuthError> {
+        Err(AuthError::RevocationUnavailable("redis is down".into()))
+    }
+    async fn revoke_user(&self, _: &str, _: u64, _: Duration) -> Result<(), AuthError> {
+        Err(AuthError::RevocationUnavailable("redis is down".into()))
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[tokio::test]
+async fn tokens_issued_before_the_cutoff_are_revoked_and_later_ones_are_not() {
+    let store = Arc::new(MemoryRevocation::default());
+    let verifier = testing::verifier_with_revocation(store.clone(), false);
+    let token = testing::token(7, Role::User);
+    assert!(verifier.verify_active(&token).await.is_ok());
+
+    // Cutoff in the future of the token's `iat`: revoked.
+    store.revoke_user("7", now() + 5, Duration::from_secs(60)).await.unwrap();
+    assert!(matches!(verifier.verify_active(&token).await, Err(AuthError::InvalidToken)));
+    // Other users are untouched.
+    assert!(verifier.verify_active(&testing::token(8, Role::User)).await.is_ok());
+
+    // The cutoff can only go up, never down.
+    store.revoke_user("7", 1, Duration::from_secs(60)).await.unwrap();
+    assert!(verifier.verify_active(&token).await.is_err());
+}
+
+#[tokio::test]
+async fn cutoff_equal_to_iat_does_not_revoke_so_a_login_right_after_a_reset_works() {
+    let store = Arc::new(MemoryRevocation::default());
+    let verifier = testing::verifier_with_revocation(store.clone(), false);
+    let token = testing::token(7, Role::User);
+    let claims = verifier.verify(&token).unwrap();
+    store.revoke_user("7", claims.iat, Duration::from_secs(60)).await.unwrap();
+    assert!(verifier.verify_active(&token).await.is_ok());
+}
+
+#[tokio::test]
+async fn service_tokens_skip_the_revocation_store() {
+    let verifier = testing::verifier_with_revocation(Arc::new(DownStore), false);
+    let token = testing::issuer(Duration::from_secs(60))
+        .issue_service("user-service", Duration::from_secs(60))
+        .unwrap();
+    assert!(verifier.verify_active(&token).await.is_ok());
+}
+
+#[tokio::test]
+async fn store_outage_fails_closed_by_default_and_open_when_configured() {
+    let token = testing::token(7, Role::User);
+
+    let closed = testing::verifier_with_revocation(Arc::new(DownStore), false);
+    assert!(matches!(
+        closed.verify_active(&token).await,
+        Err(AuthError::RevocationUnavailable(_))
+    ));
+
+    let open = testing::verifier_with_revocation(Arc::new(DownStore), true);
+    assert!(open.verify_active(&token).await.is_ok());
+
+    // Bad signatures are rejected either way: fail-open never skips the signature check.
+    assert!(open.verify_active("garbage").await.is_err());
+}
+
+#[tokio::test]
+async fn middleware_answers_503_when_the_store_is_down_and_fail_closed() {
+    let verifier = testing::verifier_with_revocation(Arc::new(DownStore), false);
+    let app = Router::new()
+        .route("/x", get(|| async { "ok" }))
+        .route_layer(from_fn_with_state(verifier, authenticate));
+    let request = Request::builder()
+        .uri("/x")
+        .header("Authorization", format!("Bearer {}", testing::token(1, Role::User)))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// Needs a real Redis: `TEST_REDIS_URL=redis://localhost:6379`.
+#[cfg(feature = "redis")]
+#[tokio::test]
+#[ignore = "needs Redis via TEST_REDIS_URL"]
+async fn redis_store_shares_revocations_between_connections_and_expires_them() {
+    let url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL");
+    let writer = jwt_auth::RedisRevocation::connect(&url).await.unwrap();
+    let reader = jwt_auth::RedisRevocation::connect(&url).await.unwrap();
+    let sub = format!("u{}", now());
+
+    assert_eq!(reader.not_before(&sub).await.unwrap(), None);
+    writer.revoke_user(&sub, 100, Duration::from_secs(60)).await.unwrap();
+    assert_eq!(reader.not_before(&sub).await.unwrap(), Some(100));
+    // Raise-only.
+    writer.revoke_user(&sub, 50, Duration::from_secs(60)).await.unwrap();
+    assert_eq!(reader.not_before(&sub).await.unwrap(), Some(100));
+    writer.revoke_user(&sub, 200, Duration::from_secs(60)).await.unwrap();
+    assert_eq!(reader.not_before(&sub).await.unwrap(), Some(200));
+
+    // The record disappears by itself.
+    let short = format!("{sub}-short");
+    writer.revoke_user(&short, 1, Duration::from_secs(1)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert_eq!(reader.not_before(&short).await.unwrap(), None);
+}
+
+/// Unreachable Redis must be an error, which the verifier turns into fail-closed.
+#[cfg(feature = "redis")]
+#[tokio::test]
+async fn unreachable_redis_is_a_startup_error() {
+    assert!(jwt_auth::RedisRevocation::connect("redis://127.0.0.1:1").await.is_err());
+}

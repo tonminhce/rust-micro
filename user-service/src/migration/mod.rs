@@ -6,6 +6,7 @@ use sea_orm_migration::prelude::*;
 mod m20261214_000001_create_users_table;
 mod m20261215_000001_add_auth;
 mod m20261216_000001_add_lockout;
+mod m20261217_000001_add_email;
 
 pub struct Migrator;
 
@@ -16,6 +17,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000001_create_users_table::Migration),
             Box::new(m20261215_000001_add_auth::Migration),
             Box::new(m20261216_000001_add_lockout::Migration),
+            Box::new(m20261217_000001_add_email::Migration),
         ]
     }
 }

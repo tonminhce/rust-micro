@@ -16,6 +16,8 @@ aws-lc = ["jsonwebtoken/aws_lc_rs"]
 grpc = ["dep:tonic"]
 # Exposes fixed, publicly known test key pairs. Never enable outside tests.
 test-util = []
+# Redis-backed access-token revocation (RevocationStore).
+redis = ["dep:redis"]
 
 [dependencies]
 axum = "0.8.9"
@@ -25,8 +27,10 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tracing = "0.1.44"
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script"], optional = true }
+async-trait = "0.1.92"
 
 [dev-dependencies]
-jwt-auth = { path = ".", default-features = false, features = ["test-util", "grpc"] }
+jwt-auth = { path = ".", default-features = false, features = ["test-util", "grpc", "redis"] }
 tokio = { version = "1.54", features = ["full"] }
 tower = "0.5.3"

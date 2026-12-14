@@ -22,11 +22,19 @@ pub async fn create(
         .get(REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok());
 
-    state
-        .users
-        .register(input, request_id)
-        .await
-        .map(|user| (StatusCode::CREATED, Json(user.into())))
+    let user = state.users.register(input, request_id).await?;
+
+    // The account exists either way; a mail outage must not make sign-up fail.
+    // The user can ask for another mail with `resend-verification`.
+    let accounts = state.accounts.clone();
+    let for_mail = user.clone();
+    tokio::spawn(async move {
+        if let Err(err) = accounts.send_verification(&for_mail).await {
+            tracing::warn!(user_id = for_mail.id, "verification mail not sent: {err}");
+        }
+    });
+
+    Ok((StatusCode::CREATED, Json(user.into())))
 }
 
 /// Admin only (enforced by the route layer).

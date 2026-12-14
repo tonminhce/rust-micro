@@ -1,4 +1,4 @@
-use crate::{Claims, Role, TokenVerifier};
+use crate::{AuthError, Claims, Role, TokenVerifier};
 use axum::{
     extract::{Request, State},
     http::{header, StatusCode},
@@ -25,12 +25,22 @@ fn bearer_token(request: &Request) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
 }
 
-fn claims_of(request: &Request, verifier: &TokenVerifier) -> Result<Claims, Response> {
-    let token = bearer_token(request)
-        .ok_or_else(|| reject(StatusCode::UNAUTHORIZED, "missing bearer token"))?;
-    verifier
-        .verify(token)
-        .map_err(|_| reject(StatusCode::UNAUTHORIZED, "invalid or expired token"))
+/// Owned token, so no borrow of the request (whose body is not `Sync`) lives across `.await`.
+fn token_of(request: &Request) -> Result<String, Response> {
+    bearer_token(request)
+        .map(str::to_owned)
+        .ok_or_else(|| reject(StatusCode::UNAUTHORIZED, "missing bearer token"))
+}
+
+async fn claims_of(token: Result<String, Response>, verifier: &TokenVerifier) -> Result<Claims, Response> {
+    let token = token?;
+    verifier.verify_active(&token).await.map_err(|err| match err {
+        AuthError::RevocationUnavailable(_) => reject(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "token validation temporarily unavailable",
+        ),
+        _ => reject(StatusCode::UNAUTHORIZED, "invalid or expired token"),
+    })
 }
 
 /// Requires a valid access token. Verified [`Claims`] are placed in the request
@@ -42,7 +52,7 @@ pub async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Response {
-    match claims_of(&request, &verifier) {
+    match claims_of(token_of(&request), &verifier).await {
         Ok(claims) => {
             request.extensions_mut().insert(claims);
             next.run(request).await
@@ -57,7 +67,7 @@ pub async fn require_admin(
     mut request: Request,
     next: Next,
 ) -> Response {
-    match claims_of(&request, &verifier) {
+    match claims_of(token_of(&request), &verifier).await {
         Ok(claims) if claims.role == Role::Admin => {
             request.extensions_mut().insert(claims);
             next.run(request).await

@@ -48,7 +48,7 @@ axum-macros = "0.5.1"
 async-trait = "0.1.92"
 tonic = "0.14.10"
 feature-flags-proto = { path = "proto" }
-jwt-auth = { path = "auth", default-features = false, features = ["grpc"] }
+jwt-auth = { path = "auth", default-features = false, features = ["grpc", "redis"] }
 
 [dev-dependencies]
 bytes = "1.12"

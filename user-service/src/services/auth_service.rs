@@ -2,7 +2,7 @@ use crate::error::AppError;
 use crate::models::refresh_token::{self, Entity as RefreshTokens};
 use crate::models::user::{self, Entity as Users, Model as User};
 use crate::{password, tokens};
-use jwt_auth::{Role, TokenIssuer};
+use jwt_auth::{RevocationStore, Role, TokenIssuer};
 use sea_orm::{
     sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection,
     DbBackend, EntityTrait, NotSet, QueryFilter, Set, Statement, TransactionTrait,
@@ -44,6 +44,8 @@ pub struct AuthService {
     issuer: Arc<TokenIssuer>,
     refresh_ttl: Duration,
     policy: LoginPolicy,
+    /// Where "sign this user out right now" is recorded for the other services.
+    revocation: Option<Arc<dyn RevocationStore>>,
     /// Verified when the username does not exist, so "unknown user" and "wrong password"
     /// take about the same time and the endpoint does not reveal which usernames exist.
     dummy_hash: String,
@@ -77,8 +79,16 @@ impl AuthService {
             issuer,
             refresh_ttl,
             policy,
+            revocation: None,
             dummy_hash: password::hash("not-a-real-password")?,
         })
+    }
+
+    /// Makes logout, password change and reset take effect on access tokens immediately
+    /// (not only at expiry) for every service that checks the same store.
+    pub fn with_revocation(mut self, store: Arc<dyn RevocationStore>) -> Self {
+        self.revocation = Some(store);
+        self
     }
 
     pub async fn login(&self, username: &str, password: &str) -> Result<TokenPair, AppError> {
@@ -168,12 +178,14 @@ impl AuthService {
             .await?
         {
             self.revoke_family(&row.family_id).await?;
+            // Access tokens issued before now stop working everywhere. Other devices of
+            // the same user just refresh (their refresh tokens are untouched).
+            self.revoke_access_tokens(row.user_id).await?;
         }
         Ok(())
     }
 
-    /// Changes the password and ends every session of that user. Access tokens already
-    /// issued stay valid until they expire (at most `JWT_ACCESS_TTL_SECS`).
+    /// Changes the password and ends every session of that user, access tokens included.
     pub async fn change_password(
         &self,
         user_id: i32,
@@ -199,21 +211,46 @@ impl AuthService {
             return Err(AppError::Unauthorized("current password is incorrect".into()));
         }
 
+        self.set_password(user.id, new_password).await
+    }
+
+    /// Sets a new password without asking for the old one (the caller has already
+    /// proved ownership, e.g. with a mailed reset token). Also clears any lockout,
+    /// which is how an owner recovers an account someone else tried to lock.
+    pub async fn set_password(&self, user_id: i32, new_password: &str) -> Result<(), AppError> {
+        password::validate_new(new_password)?;
         let new_hash = password::hash_async(new_password.to_string()).await?;
         Users::update_many()
             .col_expr(user::Column::PasswordHash, Expr::value(new_hash))
             .col_expr(user::Column::FailedAttempts, Expr::value(0))
             .col_expr(user::Column::LockedUntil, Expr::value(0i64))
-            .filter(user::Column::Id.eq(user.id))
+            .filter(user::Column::Id.eq(user_id))
             .exec(&self.db)
             .await?;
+        self.end_all_sessions(user_id).await
+    }
 
+    /// Revokes every refresh token and every already-issued access token of the user.
+    pub async fn end_all_sessions(&self, user_id: i32) -> Result<(), AppError> {
         RefreshTokens::update_many()
             .col_expr(refresh_token::Column::Revoked, Expr::value(true))
-            .filter(refresh_token::Column::UserId.eq(user.id))
+            .filter(refresh_token::Column::UserId.eq(user_id))
             .exec(&self.db)
             .await?;
-        Ok(())
+        self.revoke_access_tokens(user_id).await
+    }
+
+    async fn revoke_access_tokens(&self, user_id: i32) -> Result<(), AppError> {
+        let Some(store) = &self.revocation else {
+            return Ok(());
+        };
+        // Keep the record for one token lifetime plus the verifier's clock leeway.
+        let ttl = self.issuer.ttl() + Duration::from_secs(30);
+        // The security action must not silently half-succeed: surface a store outage.
+        store
+            .revoke_user(&user_id.to_string(), now_secs() as u64, ttl)
+            .await
+            .map_err(|err| AppError::UpstreamUnavailable(format!("revocation store: {err}")))
     }
 
     /// Deletes refresh tokens that are past their expiry; they can never be used again.

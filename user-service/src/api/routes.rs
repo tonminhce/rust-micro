@@ -22,10 +22,17 @@ pub fn create_router(state: AppState, verifier: Arc<TokenVerifier>) -> Router {
         .route("/api/v1/users", post(users::create))
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/refresh", post(auth::refresh))
-        .route("/api/v1/auth/logout", post(auth::logout));
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/auth/forgot-password", post(auth::forgot_password))
+        .route("/api/v1/auth/reset-password", post(auth::reset_password))
+        .route(
+            "/api/v1/auth/verify-email",
+            post(auth::verify_email).get(auth::verify_email_link),
+        );
 
     // Any valid access token.
     let authenticated = Router::new()
+        .route("/api/v1/auth/resend-verification", post(auth::resend_verification))
         .route("/api/v1/users/me", get(users::me))
         .route("/api/v1/users/me/password", post(users::change_password))
         .route("/api/v1/users/{id}", get(users::get))

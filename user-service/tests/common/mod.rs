@@ -14,8 +14,10 @@ use user_service::{
     clients::feature_flags::FeatureFlagClient,
     error::AppError,
     models::{refresh_token, user},
+    mailer::MemoryMailer,
     password,
     services::{
+        account_service::{AccountService, AccountSettings},
         auth_service::{AuthService, LoginPolicy},
         user_service::UserService,
     },
@@ -79,6 +81,7 @@ pub fn user(id: i32, username: &str) -> user::Model {
         role: "user".to_string(),
         failed_attempts: 0,
         locked_until: 0,
+        email_verified: false,
     }
 }
 
@@ -119,8 +122,14 @@ pub fn app_with(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {
             LoginPolicy::default(),
         )
         .unwrap());
-    let users = Arc::new(UserService::new(db, flags));
-    create_router(AppState { users, auth }, testing::verifier())
+    let users = Arc::new(UserService::new(db.clone(), flags));
+    let accounts = Arc::new(AccountService::new(
+        db,
+        Arc::new(MemoryMailer::default()),
+        auth.clone(),
+        AccountSettings::default(),
+    ));
+    create_router(AppState { users, auth, accounts }, testing::verifier())
 }
 
 pub fn app(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {

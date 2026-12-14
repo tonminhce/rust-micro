@@ -177,8 +177,33 @@ and one CI step use `--no-default-features --features aws-lc` (aws-lc-rs; needs 
 Why two: the pure-Rust RSA crate carries RUSTSEC-2023-0071 (timing side channel); this service only *verifies*
 publicly and signs rarely, but the images use aws-lc-rs anyway.
 
-**Known limits**: access tokens cannot be revoked before expiry (15 min) without a denylist store; there is no
-password reset / e-mail verification (needs a mail provider decision); Kong does not verify JWTs, the services do.
+**E-mail verification and password reset** (mail goes to [Mailpit](https://mailpit.axllent.org) in `docker compose`;
+inbox at http://localhost:8025, nothing leaves your machine)
+- Sign-up mails a link; `POST|GET /api/v1/auth/verify-email` (`{"token": "..."}` or `?token=`) marks the address verified.
+  `POST /api/v1/auth/resend-verification` (signed in) sends a new one and kills the old. `email_verified` is shown
+  on the user; login does **not** require it (your call to enforce it where it matters).
+- `POST /api/v1/auth/forgot-password {"email"}` always answers `202` and does its work in the background, so neither
+  the answer nor its timing reveals whether an address is registered. `POST /api/v1/auth/reset-password
+  {"token","new_password"}` sets the password, **unlocks the account**, signs out every session and marks the address
+  verified. Tokens: 256 random bits, stored hashed, single use, 24 h (verify) / 1 h (reset); a newer request kills the
+  older link, and a weak new password does not burn the token.
+- Config: `SMTP_HOST` (unset = mails disabled and logged), `SMTP_PORT`, `SMTP_TLS=none|starttls|tls` (default
+  `starttls`; `none` is for Mailpit only), `SMTP_USERNAME/PASSWORD`, `MAIL_FROM`, `APP_BASE_URL`.
+
+**Immediate access-token revocation (Redis)**
+- Logout, password change and reset write one number per user to Redis (`jwt:nbf:<user id>` = "tokens issued before
+  this are dead", expiring after one token lifetime). **Every** service that verifies tokens reads it, so a token
+  revoked in user-service stops working in feature-flags at once. Needs `REDIS_URL` on every service.
+- If Redis is unreachable the request is refused with `503` (fail closed). `REVOCATION_FAIL_OPEN=true` flips that:
+  tokens with a valid signature are accepted while Redis is down. A failed signature check is never skipped.
+- JWT `iat` has one-second resolution, so a token minted in the very same second as the revocation survives. Logging
+  out one device invalidates the access tokens of that user's other devices too; they recover with their refresh token.
+- Service tokens are not revoked (60 s lifetime). Redis uses AOF persistence in compose; it has no password: keep it on
+  the internal network or add `requirepass`/TLS.
+
+**Known limits**: Kong does not verify JWTs, the services do. Anyone who knows a username can still lock it for
+15 minutes by guessing; the owner is not stuck, because forgot/reset unlocks it, and Kong allows only 10 login
+attempts/min per IP (5/min for the mail-sending routes). Behind a shared NAT those per-IP limits are shared too.
 
 ```
 curl -X POST localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' \
@@ -194,11 +219,12 @@ curl -X POST http://localhost:8000/api/v1/users -H 'Content-Type: application/js
   -d '{"username":"alice","email":"alice@example.com","password":"a-long-password"}'
 ```
 
-Tests: `cargo test --workspace` needs no Docker or database. The PostgreSQL integration tests
-(duplicate username/email -> 409) are `#[ignore]`d; run them against a real database with:
+Tests: `cargo test --workspace` needs no Docker or database. The PostgreSQL and Redis integration tests are
+`#[ignore]`d; run them against real services with:
 
 ```
-TEST_DATABASE_URL=postgres://postgres:test@localhost:5432/test cargo test --workspace -- --include-ignored
+TEST_DATABASE_URL=postgres://postgres:test@localhost:5432/test TEST_REDIS_URL=redis://localhost:6379 \
+  cargo test --workspace -- --include-ignored
 ```
 
 TLS uses rustls, so no OpenSSL or Perl is required on any platform.

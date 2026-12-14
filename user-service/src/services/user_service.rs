@@ -62,7 +62,7 @@ impl UserService {
         }
 
         let password_hash = password::hash_async(input.password).await?;
-        self.insert(username, email, password_hash, Role::User).await
+        self.insert(username, email, password_hash, Role::User, false).await
     }
 
     /// Creates the admin account on first start. Does nothing if the username exists.
@@ -81,7 +81,7 @@ impl UserService {
             return Ok(());
         }
         let password_hash = password::hash_async(password.to_string()).await?;
-        self.insert(username.into(), email.into(), password_hash, Role::Admin)
+        self.insert(username.into(), email.into(), password_hash, Role::Admin, true)
             .await?;
         tracing::info!("bootstrap admin '{username}' created");
         Ok(())
@@ -93,6 +93,7 @@ impl UserService {
         email: String,
         password_hash: String,
         role: Role,
+        email_verified: bool,
     ) -> Result<User, AppError> {
         let new_user = user::ActiveModel {
             id: NotSet,
@@ -102,6 +103,7 @@ impl UserService {
             role: Set(role.as_str().to_string()),
             failed_attempts: Set(0),
             locked_until: Set(0),
+            email_verified: Set(email_verified),
         };
 
         new_user.insert(&self.db).await.map_err(|err| {

@@ -36,11 +36,12 @@ sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustl
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-postgres"] }
 tonic = "0.14.10"
 feature-flags-proto = { path = "../proto" }
-jwt-auth = { path = "../auth", default-features = false }
+jwt-auth = { path = "../auth", default-features = false, features = ["redis"] }
 argon2 = "0.6.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"
 getrandom = "0.4"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
 
 [dev-dependencies]
 sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "mock"] }
