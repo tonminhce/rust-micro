@@ -7,6 +7,7 @@ use tower_http::trace::{self, TraceLayer};
 use tracing::Level;
 
 use crate::api::handlers::feature_flags;
+use crate::api::handlers::health;
 use crate::api::handlers::health_check;
 use crate::services::feature_flag_service::FeatureFlagService;
 
@@ -29,6 +30,8 @@ pub fn create_router(
 
     Router::new()
         .route("/", get(health_check::status))
+        .route("/health", get(health::liveness))
+        .route("/ready", get(health::readiness))
         .merge(api)
         .route_layer(axum::middleware::from_fn(observability::track))
         .with_state(feature_flag_service)

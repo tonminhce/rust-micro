@@ -120,7 +120,6 @@ Conventions already in force (do not undo them):
 
 Do not hide these; fix them only when asked, as separate changes.
 
-- The feature-flags service has a single public health route (`/`), not separate liveness and readiness endpoints. user-service has `/health` and `/ready`.
 - user-service follows a layered design (api / services / models), not Hexagonal. New business services should be Hexagonal; migrating existing ones needs an ADR and approval.
 - There is no asynchronous messaging and no transactional outbox. No ADR directory exists yet.
 - Tracing is request-level (`TraceLayer`); there are no custom spans around business operations.

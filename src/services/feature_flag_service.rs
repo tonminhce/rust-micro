@@ -37,6 +37,10 @@ impl FeatureFlagService {
         Self { db }
     }
 
+    pub async fn ping(&self) -> Result<(), AppError> {
+        self.db.ping().await.map_err(AppError::from)
+    }
+
     pub async fn get_all(&self) -> Result<Vec<FeatureFlag>, AppError> {
         FeatureFlags::find()
             .all(&self.db)

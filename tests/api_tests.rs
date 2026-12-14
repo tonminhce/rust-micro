@@ -203,3 +203,29 @@ async fn health_check_stays_public() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+async fn status_of(app: axum::Router, uri: &str) -> (StatusCode, Value) {
+    let response = app
+        .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let body = read_body(response.into_body()).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn liveness_needs_no_token_and_no_database() {
+    let service = feature_flag_mock::create_feature_flag_service();
+    let (status, body) = status_of(feature_flag_mock::create_test_app(service), "/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ok");
+}
+
+#[tokio::test]
+async fn readiness_is_ok_when_the_database_answers() {
+    let service = feature_flag_mock::create_feature_flag_service();
+    let (status, body) = status_of(feature_flag_mock::create_test_app(service), "/ready").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ready");
+}
