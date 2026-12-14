@@ -116,10 +116,10 @@ Conventions already in force (do not undo them):
 
 ## Known Gaps Against These Rules (verified 2026-12-14)
 
+`cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass and are enforced in CI; keep them green.
+
 Do not hide these; fix them only when asked, as separate changes.
 
-- `cargo fmt --all -- --check` reports differences (about 200 hunks). The code base has never been formatted with `cargo fmt`.
-- `cargo clippy --workspace --all-targets -- -D warnings` fails in `jwt-auth` (`result_large_err`).
 - The feature-flags service has a single public health route (`/`), not separate liveness and readiness endpoints. user-service has `/health` and `/ready`.
 - user-service follows a layered design (api / services / models), not Hexagonal. New business services should be Hexagonal; migrating existing ones needs an ADR and approval.
 - There is no asynchronous messaging and no transactional outbox. No ADR directory exists yet.
@@ -130,6 +130,6 @@ Do not hide these; fix them only when asked, as separate changes.
 
 Prompts are not enough. These rules are only real where something fails when they are broken:
 
-- CI (`.github/workflows/rust.yml`): build, tests with PostgreSQL and Redis, aws-lc build, cargo-deny.
+- CI (`.github/workflows/rust.yml`): `cargo fmt --check`, `cargo clippy -D warnings`, build, tests with PostgreSQL and Redis, aws-lc build, cargo-deny.
 - Tests: any security control above must have a test that fails when the control is removed.
 - Review: the human developer approves designs before implementation and reviews every change.
