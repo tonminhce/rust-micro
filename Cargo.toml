@@ -2,6 +2,7 @@
 name = "rust_microservice_starter_kit"
 version = "0.1.0"
 edition = "2021"
+publish = false
 authors = ["benborla@icloud.com"]
 description = "A high-performance, type-safe Microservice built with Rust"
 license = "MIT OR Apache-2.0"
@@ -16,7 +17,7 @@ default-run = "rust_microservice_starter_kit"
 # This package is the feature-flags service. `user-service` is a second, independently
 # deployable service. `migration` stays a standalone crate with its own Cargo.lock.
 [workspace]
-members = ["user-service", "proto", "auth"]
+members = ["user-service", "proto", "auth", "observability"]
 exclude = ["migration"]
 
 [[bin]]
@@ -40,9 +41,9 @@ tower-http = { version = "0.7.1", features = ["trace"] }
 tokio = { version = "1.54", features = ["full"] }
 serde = { version = "1.0.230", features = ["derive"] }
 tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+observability = { path = "observability" }
 thiserror = "2.0.21"
-dotenv = "0.15.0"
+dotenvy = "0.15.7"
 sea-orm = { version = "2.0.4", features = [ "sqlx-postgres", "runtime-tokio-rustls", "macros", "debug-print" ] }
 axum-macros = "0.5.1"
 async-trait = "0.1.92"

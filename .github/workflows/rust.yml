@@ -50,3 +50,17 @@ jobs:
       run: cargo test --workspace --verbose -- --include-ignored
     - name: Test with the aws-lc-rs JWT backend (the one the Docker images use)
       run: cargo test -p jwt-auth -p user-service --no-default-features --features aws-lc --verbose
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: cargo-deny (workspace)
+      uses: EmbarkStudios/cargo-deny-action@v2
+      with:
+        command: check
+    - name: cargo-deny (migration crate)
+      uses: EmbarkStudios/cargo-deny-action@v2
+      with:
+        manifest-path: migration/Cargo.toml
+        command: check

@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use dotenv::dotenv;
+use dotenvy::dotenv;
 use std::env;
 
 pub struct Config {

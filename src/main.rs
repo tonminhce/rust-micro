@@ -4,7 +4,7 @@ use tokio::sync::watch;
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt::init();
+    observability::init_tracing();
 
     if let Err(e) = run().await {
         eprintln!("Application error: {}", e);

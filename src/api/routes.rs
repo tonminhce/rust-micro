@@ -34,6 +34,7 @@ pub fn create_router(
         //# Route "/" => health_check handler (public)
         .route("/", get(health_check::status))
         .merge(api)
+        .route_layer(axum::middleware::from_fn(observability::track))
         .with_state(feature_flag_service)
         .layer(
             TraceLayer::new_for_http()

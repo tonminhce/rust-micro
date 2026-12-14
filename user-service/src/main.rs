@@ -2,7 +2,7 @@ use user_service::{build_app, config::Config};
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt::init();
+    observability::init_tracing();
 
     if let Err(err) = run().await {
         eprintln!("Application error: {err}");

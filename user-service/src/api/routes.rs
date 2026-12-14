@@ -46,6 +46,7 @@ pub fn create_router(state: AppState, verifier: Arc<TokenVerifier>) -> Router {
     public
         .merge(authenticated)
         .merge(admin)
+        .route_layer(axum::middleware::from_fn(observability::track))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         // Keeps the id sent by the gateway; generates one only if it is missing.

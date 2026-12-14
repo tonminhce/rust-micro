@@ -95,6 +95,7 @@ mod redis_store {
         ) -> Result<Self, AuthError> {
             // Several crates in the build bring a TLS crypto provider (ring, aws-lc), and
             // rustls refuses to guess. Pick `ring` once; an Err just means one is installed.
+            #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
 
             // Never put `url` or `password` into an error: either may hold the secret.

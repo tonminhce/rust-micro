@@ -96,7 +96,8 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
         Duration::from_secs(config.purge_interval_secs),
     );
 
-    Ok(create_router(AppState { users, auth, accounts }, verifier))
+    Ok(create_router(AppState { users, auth, accounts }, verifier)
+        .merge(observability::metrics_router(observability::install_metrics())))
 }
 
 /// Periodically deletes expired refresh tokens so the table does not grow forever.

@@ -48,7 +48,9 @@ pub async fn build_app() -> Result<App, AppError> {
     let connection = db::connect().await?;
 
     let feature_flag_service = Arc::new(FeatureFlagService::new(connection));
-    let rest = create_router(feature_flag_service.clone(), verifier.clone()).layer(TraceLayer::new_for_http());
+    let rest = create_router(feature_flag_service.clone(), verifier.clone())
+        .merge(observability::metrics_router(observability::install_metrics()))
+        .layer(TraceLayer::new_for_http());
     let grpc = FeatureFlagsServer::with_interceptor(
         FeatureFlagsGrpc::new(feature_flag_service),
         ServiceAuthInterceptor::new(verifier),

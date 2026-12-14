@@ -1,4 +1,4 @@
-# Local development stack. Dev-only credentials: never reuse them outside this file.
+# Local development stack. Secrets come from .env (copy .env.example); nothing secret lives in this file.
 #
 #   client -> gateway (Kong, :8000) -> feature-flags -> feature-flags-db
 #                                   -> user-service  -> user-db
@@ -74,7 +74,7 @@ services:
     image: postgres:19-alpine
     environment:
       POSTGRES_USER: feature_flags
-      POSTGRES_PASSWORD: feature_flags
+      POSTGRES_PASSWORD: ${FEATURE_FLAGS_DB_PASSWORD:?set it in .env}
       POSTGRES_DB: feature_flags
     volumes:
       - feature_flags_data:/var/lib/postgresql
@@ -90,7 +90,7 @@ services:
       context: .
       dockerfile: migration/Dockerfile
     environment:
-      DATABASE_URL: postgres://feature_flags:feature_flags@feature-flags-db:5432/feature_flags
+      DATABASE_URL: postgres://feature_flags:${FEATURE_FLAGS_DB_PASSWORD:?set it in .env}@feature-flags-db:5432/feature_flags
     depends_on:
       feature-flags-db:
         condition: service_healthy
@@ -102,7 +102,7 @@ services:
       context: .
       dockerfile: Dockerfile
     environment:
-      DATABASE_URL: postgres://feature_flags:feature_flags@feature-flags-db:5432/feature_flags
+      DATABASE_URL: postgres://feature_flags:${FEATURE_FLAGS_DB_PASSWORD:?set it in .env}@feature-flags-db:5432/feature_flags
       # Verify-only: this service never sees the private key.
       # One <kid>.pem per trusted key: dropping in a new file is how keys are rotated.
       JWT_PUBLIC_KEYS_DIR: /keys/public
@@ -127,7 +127,7 @@ services:
     image: postgres:19-alpine
     environment:
       POSTGRES_USER: users
-      POSTGRES_PASSWORD: users
+      POSTGRES_PASSWORD: ${USER_DB_PASSWORD:?set it in .env}
       POSTGRES_DB: users
     volumes:
       - user_data:/var/lib/postgresql
@@ -142,7 +142,7 @@ services:
       context: .
       dockerfile: user-service/Dockerfile
     environment:
-      DATABASE_URL: postgres://users:users@user-db:5432/users
+      DATABASE_URL: postgres://users:${USER_DB_PASSWORD:?set it in .env}@user-db:5432/users
       # Service-to-service traffic is gRPC on the internal network; never published to the host.
       FEATURE_FLAGS_GRPC_URL: http://feature-flags:50051
       FEATURE_FLAGS_TIMEOUT_MS: "2000"
@@ -168,7 +168,7 @@ services:
       JWT_REFRESH_TTL_SECS: "604800"
       # Dev-only admin, created on first start if missing. Change it before any real use.
       BOOTSTRAP_ADMIN_USERNAME: admin
-      BOOTSTRAP_ADMIN_PASSWORD: admin-dev-password
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?set it in .env}
       BOOTSTRAP_ADMIN_EMAIL: admin@example.com
     volumes:
       - jwt_private:/keys/private:ro

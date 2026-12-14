@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use crate::services::auth_service::LoginPolicy;
-use dotenv::dotenv;
+use dotenvy::dotenv;
 use std::env;
 
 pub struct Config {
