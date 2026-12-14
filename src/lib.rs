@@ -18,21 +18,18 @@ use crate::error::AppError;
 use crate::grpc::FeatureFlagsGrpc;
 use crate::services::feature_flag_service::FeatureFlagService;
 
-/// Both faces of the service, sharing one `FeatureFlagService` (and one DB pool).
 pub struct App {
-    /// REST API (published through the gateway).
+
     pub rest: Router,
-    /// gRPC API (internal network only). Callers must present a `service` token.
+
     pub grpc: InterceptedService<FeatureFlagsServer<FeatureFlagsGrpc>, ServiceAuthInterceptor>,
 }
 
 pub async fn build_app() -> Result<App, AppError> {
-    // Only the public key lives here: this service can verify tokens but never issue them.
-    // Fail at startup, not on the first request, if it is missing or malformed.
+
     let mut verifier =
         TokenVerifier::from_env().map_err(|err| AppError::ConfigError(err.to_string()))?;
-    // Same Redis as user-service: tokens revoked there (logout, password change) stop
-    // working here immediately instead of at expiry.
+
     if let Some((store, fail_open)) = RedisRevocation::from_env()
         .await
         .map_err(|err| AppError::ConfigError(err.to_string()))?
@@ -40,7 +37,7 @@ pub async fn build_app() -> Result<App, AppError> {
         verifier = verifier.with_revocation(Arc::new(store), fail_open);
     }
     let verifier = Arc::new(verifier);
-    // Pick up added/removed `<kid>.pem` files without a restart (key rotation).
+
     verifier.watch_dir(std::time::Duration::from_secs(
         std::env::var("JWT_KEYS_RELOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(30),
     ));
@@ -59,7 +56,6 @@ pub async fn build_app() -> Result<App, AppError> {
     Ok(App { rest, grpc })
 }
 
-/// REST router only. Kept for callers that do not need gRPC.
 pub async fn run_app() -> Result<Router, AppError> {
     Ok(build_app().await?.rest)
 }

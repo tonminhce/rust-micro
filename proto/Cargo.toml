@@ -12,5 +12,4 @@ prost = "0.14.6"
 
 [build-dependencies]
 tonic-prost-build = "0.14.10"
-# Ships a protoc binary, so no system protoc is needed (Windows, CI, Docker).
 protoc-bin-vendored = "3.3.0"

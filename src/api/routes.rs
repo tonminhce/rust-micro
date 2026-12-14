@@ -14,14 +14,14 @@ pub fn create_router(
     feature_flag_service: Arc<FeatureFlagService>,
     verifier: Arc<TokenVerifier>,
 ) -> Router {
-    // Managing flags is an admin job: a valid RS256 token with the `admin` role is required.
+
     let api = Router::new()
-        //# Route [GET, POST]: /api/v1/feature_flags => feature_flags handler
+
         .route(
             "/api/v1/feature_flags",
             get(feature_flags::all).post(feature_flags::create),
         )
-        //# Route [GET, PATCH, DELETE]: /api/v1/feature_flags/[:name] => feature_flags handler
+
         .route(
             "/api/v1/feature_flags/{id}",
             get(feature_flags::get)
@@ -31,7 +31,7 @@ pub fn create_router(
         .route_layer(from_fn_with_state(verifier, require_admin));
 
     Router::new()
-        //# Route "/" => health_check handler (public)
+
         .route("/", get(health_check::status))
         .merge(api)
         .route_layer(axum::middleware::from_fn(observability::track))

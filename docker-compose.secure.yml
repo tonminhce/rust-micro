@@ -1,10 +1,3 @@
-# Overlay that hardens the dev stack the way production should look:
-#   Redis: TLS only + password.   SMTP: STARTTLS required + login.
-# All certificates come from a throwaway CA generated into a volume by `tls-keygen`.
-#
-#   docker compose -f docker-compose.yml -f docker-compose.secure.yml up --build
-#
-# In production replace tls-keygen with certificates and secrets from your own PKI / secret manager.
 services:
   tls-keygen:
     image: alpine/openssl:latest

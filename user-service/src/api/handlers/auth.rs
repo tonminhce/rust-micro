@@ -47,7 +47,6 @@ pub struct TokenBody {
     pub token: String,
 }
 
-/// Body form, for API clients.
 pub async fn verify_email(
     State(state): State<AppState>,
     Json(input): Json<TokenBody>,
@@ -56,7 +55,6 @@ pub async fn verify_email(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Query form, so the link in the mail works when opened in a browser.
 pub async fn verify_email_link(
     State(state): State<AppState>,
     Query(input): Query<TokenBody>,
@@ -81,7 +79,6 @@ pub struct ForgotPassword {
     pub email: String,
 }
 
-/// Always 202, whether or not the address belongs to an account.
 pub async fn forgot_password(
     State(state): State<AppState>,
     Json(input): Json<ForgotPassword>,

@@ -1,15 +1,4 @@
-# Local development stack. Secrets come from .env (copy .env.example); nothing secret lives in this file.
-#
-#   client -> gateway (Kong, :8000) -> feature-flags -> feature-flags-db
-#                                   -> user-service  -> user-db
-#                                         user-service --gRPC--> feature-flags :50051
-#
-# Each service owns its own database; no service connects to another service's DB.
-# Only the gateway is published to the host.
 services:
-  # One-shot: creates the RS256 key pair on first run and exits. The private key goes to a
-  # volume only user-service mounts; the public key goes to a volume both services mount.
-  # Dev convenience only: in production use your secret manager, never a compose volume.
   jwt-keygen:
     image: alpine/openssl:latest
     entrypoint: ["sh", "-c"]
@@ -26,9 +15,6 @@ services:
       - jwt_public:/public
     restart: "no"
 
-  # Shared by user-service (writes) and every verifying service (reads): holds one
-  # "tokens issued before T are revoked" number per signed-out user, each expiring on its own.
-  # Internal network only; add `requirepass` / TLS before using it outside local dev.
   redis:
     image: redis:alpine
     command: ["redis-server", "--appendonly", "yes", "--save", ""]
@@ -40,8 +26,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # Dev mail catcher: SMTP on :1025 (internal), web inbox on http://localhost:8025.
-  # Nothing is ever delivered to the outside.
   mailpit:
     image: axllent/mailpit:latest
     ports:
@@ -69,7 +53,6 @@ services:
       - feature-flags
       - user-service
 
-  # ---- feature-flags service -------------------------------------------------
   feature-flags-db:
     image: postgres:19-alpine
     environment:
@@ -84,7 +67,6 @@ services:
       timeout: 3s
       retries: 10
 
-  # One-shot job: creates the schema and seed data, then exits.
   feature-flags-migrate:
     build:
       context: .
@@ -103,13 +85,12 @@ services:
       dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgres://feature_flags:${FEATURE_FLAGS_DB_PASSWORD:?set it in .env}@feature-flags-db:5432/feature_flags
-      # Verify-only: this service never sees the private key.
-      # One <kid>.pem per trusted key: dropping in a new file is how keys are rotated.
       JWT_PUBLIC_KEYS_DIR: /keys/public
       JWT_KEYS_RELOAD_SECS: "3"
+      RUST_LOG: ${RUST_LOG:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
-      # Immediate revocation of access tokens. If Redis is down, requests are refused (503).
       REDIS_URL: redis://redis:6379
       REVOCATION_FAIL_OPEN: "false"
     volumes:
@@ -122,7 +103,6 @@ services:
       jwt-keygen:
         condition: service_completed_successfully
 
-  # ---- user-service ----------------------------------------------------------
   user-db:
     image: postgres:19-alpine
     environment:
@@ -143,10 +123,11 @@ services:
       dockerfile: user-service/Dockerfile
     environment:
       DATABASE_URL: postgres://users:${USER_DB_PASSWORD:?set it in .env}@user-db:5432/users
-      # Service-to-service traffic is gRPC on the internal network; never published to the host.
       FEATURE_FLAGS_GRPC_URL: http://feature-flags:50051
       FEATURE_FLAGS_TIMEOUT_MS: "2000"
       PORT: "3001"
+      RUST_LOG: ${RUST_LOG:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
       JWT_PRIVATE_KEY_FILE: /keys/private/${JWT_PRIVATE_KEY_NAME:-private}.pem
       JWT_KEY_ID: ${JWT_KEY_ID:-v1}
       JWT_PUBLIC_KEYS_DIR: /keys/public
@@ -158,7 +139,6 @@ services:
       REFRESH_PURGE_INTERVAL_SECS: "3600"
       REDIS_URL: redis://redis:6379
       REVOCATION_FAIL_OPEN: "false"
-      # Mail goes to Mailpit (plain SMTP, dev only). Real relay: SMTP_TLS=starttls + credentials.
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_TLS: none
@@ -166,7 +146,6 @@ services:
       APP_BASE_URL: http://localhost:8000
       JWT_ACCESS_TTL_SECS: "900"
       JWT_REFRESH_TTL_SECS: "604800"
-      # Dev-only admin, created on first start if missing. Change it before any real use.
       BOOTSTRAP_ADMIN_USERNAME: admin
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?set it in .env}
       BOOTSTRAP_ADMIN_EMAIL: admin@example.com

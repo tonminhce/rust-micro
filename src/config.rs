@@ -8,7 +8,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, AppError> {
-        // Load .env file
+
         dotenv().ok();
 
         let database_url = env::var("DATABASE_URL")

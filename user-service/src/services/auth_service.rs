@@ -17,13 +17,11 @@ use std::{
 pub struct TokenPair {
     pub access_token: String,
     pub token_type: &'static str,
-    /// Access token lifetime in seconds.
+
     pub expires_in: u64,
     pub refresh_token: String,
 }
 
-/// After `max_failed_attempts` wrong passwords in a row the account refuses *all*
-/// logins (even the right password) for `lock_secs`.
 #[derive(Debug, Clone, Copy)]
 pub struct LoginPolicy {
     pub max_failed_attempts: i32,
@@ -44,10 +42,9 @@ pub struct AuthService {
     issuer: Arc<TokenIssuer>,
     refresh_ttl: Duration,
     policy: LoginPolicy,
-    /// Where "sign this user out right now" is recorded for the other services.
+
     revocation: Option<Arc<dyn RevocationStore>>,
-    /// Verified when the username does not exist, so "unknown user" and "wrong password"
-    /// take about the same time and the endpoint does not reveal which usernames exist.
+
     dummy_hash: String,
 }
 
@@ -58,7 +55,6 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Same message for unknown user, wrong password and locked account, on purpose.
 fn invalid_credentials() -> AppError {
     AppError::Unauthorized("invalid username or password".into())
 }
@@ -84,8 +80,6 @@ impl AuthService {
         })
     }
 
-    /// Makes logout, password change and reset take effect on access tokens immediately
-    /// (not only at expiry) for every service that checks the same store.
     pub fn with_revocation(mut self, store: Arc<dyn RevocationStore>) -> Self {
         self.revocation = Some(store);
         self
@@ -97,7 +91,6 @@ impl AuthService {
             .one(&self.db)
             .await?;
 
-        // Always do one hash verification, whatever happens, so timing stays similar.
         let stored_hash = found
             .as_ref()
             .map(|user| user.password_hash.clone())
@@ -123,8 +116,6 @@ impl AuthService {
         }
     }
 
-    /// Rotation: a refresh token works exactly once. Presenting an already-used token
-    /// means it was probably stolen, so the whole login session (family) is revoked.
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenPair, AppError> {
         let hash = tokens::hash_refresh_token(refresh_token);
         let row = RefreshTokens::find()
@@ -142,11 +133,8 @@ impl AuthService {
             return Err(invalid_refresh_token());
         }
 
-        // Revoking the old token and issuing the new one commit together: a failure in
-        // between can no longer leave the user with neither.
         let txn = self.db.begin().await?;
 
-        // Atomic compare-and-set: if two requests race with the same token, only one wins.
         let claimed = RefreshTokens::update_many()
             .col_expr(refresh_token::Column::Revoked, Expr::value(true))
             .filter(refresh_token::Column::Id.eq(row.id))
@@ -169,7 +157,6 @@ impl AuthService {
         Ok(pair)
     }
 
-    /// Ends the session the token belongs to. Idempotent: unknown tokens are ignored.
     pub async fn logout(&self, refresh_token: &str) -> Result<(), AppError> {
         let hash = tokens::hash_refresh_token(refresh_token);
         if let Some(row) = RefreshTokens::find()
@@ -178,14 +165,12 @@ impl AuthService {
             .await?
         {
             self.revoke_family(&row.family_id).await?;
-            // Access tokens issued before now stop working everywhere. Other devices of
-            // the same user just refresh (their refresh tokens are untouched).
+
             self.revoke_access_tokens(row.user_id).await?;
         }
         Ok(())
     }
 
-    /// Changes the password and ends every session of that user, access tokens included.
     pub async fn change_password(
         &self,
         user_id: i32,
@@ -202,7 +187,7 @@ impl AuthService {
         let matches =
             password::verify_async(current_password.to_string(), user.password_hash.clone())
                 .await?;
-        // A stolen access token must not become a free password-guessing oracle.
+
         if user.locked_until > now_secs() {
             return Err(invalid_credentials());
         }
@@ -214,9 +199,6 @@ impl AuthService {
         self.set_password(user.id, new_password).await
     }
 
-    /// Sets a new password without asking for the old one (the caller has already
-    /// proved ownership, e.g. with a mailed reset token). Also clears any lockout,
-    /// which is how an owner recovers an account someone else tried to lock.
     pub async fn set_password(&self, user_id: i32, new_password: &str) -> Result<(), AppError> {
         password::validate_new(new_password)?;
         let new_hash = password::hash_async(new_password.to_string()).await?;
@@ -230,7 +212,6 @@ impl AuthService {
         self.end_all_sessions(user_id).await
     }
 
-    /// Revokes every refresh token and every already-issued access token of the user.
     pub async fn end_all_sessions(&self, user_id: i32) -> Result<(), AppError> {
         RefreshTokens::update_many()
             .col_expr(refresh_token::Column::Revoked, Expr::value(true))
@@ -244,17 +225,15 @@ impl AuthService {
         let Some(store) = &self.revocation else {
             return Ok(());
         };
-        // Keep the record for one token lifetime plus the verifier's clock leeway.
+
         let ttl = self.issuer.ttl() + Duration::from_secs(30);
-        // The security action must not silently half-succeed: surface a store outage.
+
         store
             .revoke_user(&user_id.to_string(), now_secs() as u64, ttl)
             .await
             .map_err(|err| AppError::UpstreamUnavailable(format!("revocation store: {err}")))
     }
 
-    /// Deletes refresh tokens that are past their expiry; they can never be used again.
-    /// Returns how many rows were removed.
     pub async fn purge_expired(&self) -> Result<u64, AppError> {
         let result = RefreshTokens::delete_many()
             .filter(refresh_token::Column::ExpiresAt.lt(now_secs()))
@@ -272,8 +251,6 @@ impl AuthService {
         Ok(())
     }
 
-    /// One atomic statement, so concurrent wrong guesses cannot undercount. If the
-    /// previous lock has already expired, counting starts again from 1.
     async fn register_failure(&self, user_id: i32) -> Result<(), AppError> {
         const NEXT: &str =
             "CASE WHEN locked_until <= $1 AND failed_attempts >= $2 THEN 1 ELSE failed_attempts + 1 END";

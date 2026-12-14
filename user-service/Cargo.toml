@@ -14,8 +14,6 @@ name = "user_service"
 path = "src/main.rs"
 
 [features]
-# Crypto backend for JWT signing; see auth/Cargo.toml. Build releases with
-# `--no-default-features --features aws-lc`.
 default = ["rust-crypto"]
 rust-crypto = ["jwt-auth/rust-crypto"]
 aws-lc = ["jwt-auth/aws-lc"]
@@ -31,7 +29,6 @@ observability = { path = "../observability" }
 thiserror = "2.0.21"
 dotenvy = "0.15.7"
 async-trait = "0.1.92"
-# rustls everywhere: no OpenSSL, no Perl, no system libssl.
 sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros"] }
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-postgres"] }
 tonic = "0.14.10"

@@ -14,8 +14,6 @@ categories = ["web-programming", "development-tools"]
 
 default-run = "rust_microservice_starter_kit"
 
-# This package is the feature-flags service. `user-service` is a second, independently
-# deployable service. `migration` stays a standalone crate with its own Cargo.lock.
 [workspace]
 members = ["user-service", "proto", "auth", "observability"]
 exclude = ["migration"]
@@ -29,8 +27,6 @@ name = "rust_microservice_starter_kit"
 path = "src/lib.rs"
 
 [features]
-# Crypto backend for verifying JWTs; see auth/Cargo.toml. Build releases with
-# `--no-default-features --features aws-lc`.
 default = ["rust-crypto"]
 rust-crypto = ["jwt-auth/rust-crypto"]
 aws-lc = ["jwt-auth/aws-lc"]

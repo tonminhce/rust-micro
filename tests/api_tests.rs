@@ -7,7 +7,7 @@ use axum::{
 use rust_microservice_starter_kit::models::feature_flags::Model as FeatureFlag;
 use jwt_auth::{testing, Role};
 use serde_json::{json, Value};
-use tower::ServiceExt; // for `oneshot` and `ready`
+use tower::ServiceExt;
 
 use crate::common::feature_flag_mock;
 use crate::common::read_body;
@@ -29,7 +29,6 @@ async fn test_health_check() {
     let body = read_body(response.into_body()).await.unwrap();
     let json: Value = serde_json::from_slice(&body).expect("Failed to parse JSON");
 
-    // Check the structure of the JSON response
     assert_eq!(json["status"], "Ok");
     assert!(json["available_routes"].is_array());
 }

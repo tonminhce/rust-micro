@@ -43,7 +43,6 @@ jobs:
     - name: Build
       run: cargo build --workspace --verbose
     - name: Run tests
-      # --include-ignored also runs the PostgreSQL integration tests.
       env:
         TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/test
         TEST_REDIS_URL: redis://localhost:6379

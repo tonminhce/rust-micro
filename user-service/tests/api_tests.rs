@@ -10,8 +10,6 @@ use sea_orm::{DatabaseBackend, MockDatabase};
 use serde_json::json;
 use tower::ServiceExt;
 
-// ---------- registration (public, flag-gated) ----------
-
 fn register_request(username: &str, email: &str) -> Request<Body> {
     post_json("/api/v1/users", register_body(username, email))
 }
@@ -37,7 +35,7 @@ async fn register_succeeds_when_flag_is_enabled() {
 
 #[tokio::test]
 async fn register_is_forbidden_when_flag_is_disabled() {
-    // The mock DB has no results queued: if the service touched it, we would get a 500.
+
     let app = app(db_with(vec![]), FakeFlags::new(FlagState::Disabled));
 
     let response = app
@@ -58,7 +56,7 @@ async fn register_fails_closed_when_feature_flags_service_is_down() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    // Internal details must not leak to the caller.
+
     assert!(!body_json(response).await["error"]
         .as_str()
         .unwrap()
@@ -135,8 +133,6 @@ async fn request_id_is_generated_when_missing() {
     assert!(!generated.is_empty());
     assert_eq!(*flags.request_ids.lock().unwrap(), vec![Some(generated)]);
 }
-
-// ---------- authorization ----------
 
 #[tokio::test]
 async fn protected_routes_require_a_token() {
@@ -250,8 +246,6 @@ async fn me_returns_the_authenticated_user() {
     assert_eq!(body_json(response).await["username"], "bob");
 }
 
-// ---------- login ----------
-
 #[tokio::test]
 async fn login_returns_a_verifiable_rs256_access_token() {
     let db = MockDatabase::new(DatabaseBackend::Postgres)
@@ -309,7 +303,7 @@ async fn wrong_password_and_unknown_user_look_identical() {
 
 #[tokio::test]
 async fn user_with_empty_stored_hash_cannot_log_in() {
-    // Rows that predate password support carry an empty hash.
+
     let mut legacy = user(3, "legacy");
     legacy.password_hash = String::new();
     let app = app(db_with_exec(vec![vec![legacy]]), FakeFlags::new(FlagState::Enabled));
@@ -350,7 +344,6 @@ async fn health_and_ready_probes_respond() {
     let health = app.clone().oneshot(get("/health", None)).await.unwrap();
     let ready = app.oneshot(get("/ready", None)).await.unwrap();
 
-    // Readiness must not depend on the feature-flags service.
     assert_eq!(health.status(), StatusCode::OK);
     assert_eq!(ready.status(), StatusCode::OK);
 }
@@ -372,7 +365,7 @@ async fn changing_password_requires_a_token() {
 
 #[tokio::test]
 async fn weak_new_password_is_rejected_before_touching_the_database() {
-    // No query results queued: reaching the DB would be a 500.
+
     let app = app(db_with(vec![]), FakeFlags::new(FlagState::Enabled));
     let mut request = post_json(
         "/api/v1/users/me/password",

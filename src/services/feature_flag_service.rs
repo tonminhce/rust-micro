@@ -6,9 +6,6 @@ use sea_orm::{ActiveModelTrait, DatabaseConnection, EntityTrait, ModelTrait, Set
 use serde::Deserialize;
 use tracing::info;
 
-//# @INFO: Allow partial update on feature_flags
-//# This will be allowed (PATCH) /api/v1/feature_flags/some_feature_flag
-//# Payload: { enabled: false }
 #[derive(Deserialize)]
 pub struct PartialFeatureFlag {
     description: Option<String>,

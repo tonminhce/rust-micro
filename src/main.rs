@@ -25,7 +25,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     tracing::info!("REST on :3000, gRPC on :{grpc_port}");
 
-    // One signal stops both servers, letting in-flight requests finish.
     let (stop_tx, stop_rx) = watch::channel(false);
     tokio::spawn(async move {
         shutdown_signal().await;
@@ -51,7 +50,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Resolves on Ctrl+C or SIGTERM (what Docker sends on stop).
 async fn shutdown_signal() {
     let ctrl_c = async {
         tokio::signal::ctrl_c()

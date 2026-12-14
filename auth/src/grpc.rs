@@ -1,9 +1,3 @@
-//! Authentication for internal gRPC calls (enable the `grpc` feature).
-//!
-//! The caller mints a short-lived `service` token with the issuer key and sends it as
-//! `authorization: Bearer <jwt>` metadata. The server rejects anything else, so a
-//! container that merely reaches the port on the Docker network cannot call the API.
-
 use crate::{Role, TokenVerifier};
 use std::sync::Arc;
 use tonic::{service::Interceptor, Request, Status};
@@ -35,7 +29,6 @@ impl Interceptor for ServiceAuthInterceptor {
             .verify(token)
             .map_err(|_| Status::unauthenticated("invalid or expired token"))?;
 
-        // End-user tokens must not be usable to call internal APIs.
         if claims.role != Role::Service {
             return Err(Status::permission_denied("service token required"));
         }

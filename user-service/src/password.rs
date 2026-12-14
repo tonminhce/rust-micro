@@ -1,7 +1,3 @@
-//! Argon2id password hashing. Hashing is deliberately CPU- and memory-heavy, so the
-//! `*_async` functions (use these from handlers) run it on blocking threads and cap how
-//! many run at once; extra requests queue instead of exhausting memory.
-
 use crate::error::AppError;
 use argon2::{
     password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
@@ -11,10 +7,9 @@ use std::sync::OnceLock;
 use tokio::sync::Semaphore;
 
 pub const MIN_PASSWORD_LEN: usize = 8;
-// Bounds the work Argon2 does for one request.
+
 pub const MAX_PASSWORD_LEN: usize = 128;
 
-/// Counts characters (not bytes), so non-ASCII passwords are measured fairly.
 pub fn validate_new(password: &str) -> Result<(), AppError> {
     if (MIN_PASSWORD_LEN..=MAX_PASSWORD_LEN).contains(&password.chars().count()) {
         Ok(())
@@ -32,7 +27,6 @@ pub fn hash(password: &str) -> Result<String, AppError> {
         .map_err(|err| AppError::Config(format!("password hashing failed: {err}")))
 }
 
-/// `false` for a wrong password and also for a malformed or empty stored hash.
 pub fn verify(password: &str, stored_hash: &str) -> bool {
     match PasswordHash::new(stored_hash) {
         Ok(parsed) => Argon2::default()

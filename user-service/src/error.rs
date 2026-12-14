@@ -29,14 +29,13 @@ pub enum AppError {
     #[error("Forbidden: {0}")]
     Forbidden(String),
 
-    /// A service this one depends on (e.g. feature-flags) failed or is unreachable.
     #[error("Upstream unavailable: {0}")]
     UpstreamUnavailable(String),
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        // Internal details are logged, never returned to the caller.
+
         let (status, message) = match &self {
             AppError::Database(err) => {
                 tracing::error!("database error: {err}");

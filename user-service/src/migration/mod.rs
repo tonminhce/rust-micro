@@ -1,6 +1,3 @@
-//! Schema migrations owned by the user-service. They run automatically at startup
-//! (see `build_app`), so the service never depends on another service's database.
-
 use sea_orm_migration::prelude::*;
 
 mod m20261214_000001_create_users_table;

@@ -1,16 +1,7 @@
-//! SMTP over STARTTLS / implicit TLS / with authentication, against real Mailpit
-//! containers started with a private CA. `#[ignore]`d; see the README ("Testing TLS").
-//!
-//!   TEST_TLS_DIR=target/tlstest            (ca.pem, server.pem with SAN localhost only)
-//!   TEST_SMTP_STARTTLS_PORT=21025 TEST_SMTP_STARTTLS_API=28025   (STARTTLS required + auth)
-//!   TEST_SMTP_TLS_PORT=21465      TEST_SMTP_TLS_API=28026        (implicit TLS + auth)
-
 use std::{env, fs, time::Duration};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use user_service::mailer::{Mailer, SmtpMailer, SmtpTls};
 
-/// Needs the TLS Mailpit containers; without them the test reports "skipped" and passes,
-/// so a blanket `--include-ignored` (as CI runs) does not fail.
 fn skip() -> bool {
     let missing = env::var("TEST_TLS_DIR").is_err();
     if missing {
@@ -37,7 +28,6 @@ fn mailer(host: &str, port: u16, tls: SmtpTls, pass: &str, with_ca: bool) -> Smt
         .unwrap()
 }
 
-/// Minimal HTTP GET against Mailpit's API (no HTTP client dependency).
 async fn mailpit_messages(api_port: u16) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", api_port)).await.unwrap();
     stream
@@ -81,7 +71,7 @@ async fn implicit_tls_with_private_ca_and_login_delivers() {
 #[ignore = "needs TLS Mailpit containers"]
 async fn a_server_with_an_untrusted_certificate_is_refused() {
     if skip() { return; }
-    // Same server, but we do not trust its CA: must fail instead of sending anyway.
+
     for (p, tls) in [
         (port("TEST_SMTP_STARTTLS_PORT"), SmtpTls::StartTls),
         (port("TEST_SMTP_TLS_PORT"), SmtpTls::Tls),
@@ -97,7 +87,7 @@ async fn a_server_with_an_untrusted_certificate_is_refused() {
 #[ignore = "needs TLS Mailpit containers"]
 async fn a_certificate_for_another_hostname_is_refused() {
     if skip() { return; }
-    // The cert only names `localhost`; connecting as 127.0.0.1 must not be accepted.
+
     let m = mailer("127.0.0.1", port("TEST_SMTP_STARTTLS_PORT"), SmtpTls::StartTls, "mailpass", true);
     assert!(m.send("to@example.com", "must-not-arrive-hostname", "x").await.is_err());
 }
@@ -118,8 +108,6 @@ async fn plain_text_client_cannot_talk_to_a_tls_only_server() {
     let m = SmtpMailer::new("localhost", Some(port("TEST_SMTP_STARTTLS_PORT")), SmtpTls::None, None, "a@example.com", None).unwrap();
     assert!(m.send("to@example.com", "must-not-arrive-plain", "x").await.is_err());
 }
-
-// ---- no server needed ----
 
 #[test]
 fn credentials_are_never_sent_without_tls() {

@@ -10,7 +10,6 @@ use sea_orm::{
 use serde::Deserialize;
 use std::sync::Arc;
 
-/// Registration is controlled by this flag, owned by the feature-flags service.
 pub const REGISTRATION_FLAG: &str = "allow_site_registration";
 
 #[derive(Deserialize)]
@@ -30,13 +29,10 @@ impl UserService {
         Self { db, flags }
     }
 
-    /// Used by the readiness probe. Deliberately does not touch the feature-flags
-    /// service: this service can still serve reads when that dependency is down.
     pub async fn ping(&self) -> Result<(), AppError> {
         self.db.ping().await.map_err(AppError::Database)
     }
 
-    /// Public sign-up. Always creates a plain `user`; admins are never self-registered.
     pub async fn register(
         &self,
         input: NewUser,
@@ -45,7 +41,6 @@ impl UserService {
         let username = input.username.trim().to_string();
         let email = input.email.trim().to_string();
 
-        // Validate first so bad input never costs a network call.
         if username.is_empty() {
             return Err(AppError::BadRequest("username must not be empty".into()));
         }
@@ -54,7 +49,6 @@ impl UserService {
         }
         password::validate_new(&input.password)?;
 
-        // Fail closed: if the flag is off, missing, or cannot be read, nobody registers.
         if !self.flags.is_enabled(REGISTRATION_FLAG, request_id).await? {
             return Err(AppError::Forbidden(
                 "registration is currently disabled".into(),
@@ -65,7 +59,6 @@ impl UserService {
         self.insert(username, email, password_hash, Role::User, false).await
     }
 
-    /// Creates the admin account on first start. Does nothing if the username exists.
     pub async fn ensure_admin(
         &self,
         username: &str,

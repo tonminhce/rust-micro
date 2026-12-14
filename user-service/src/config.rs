@@ -5,20 +5,20 @@ use std::env;
 
 pub struct Config {
     pub database_url: String,
-    /// gRPC endpoint of the feature-flags service, e.g. `http://feature-flags:50051`.
+
     pub feature_flags_grpc_url: String,
-    /// Deadline for each call to feature-flags.
+
     pub feature_flags_timeout_ms: u64,
     pub port: u16,
-    /// Refresh token lifetime in seconds (`JWT_REFRESH_TTL_SECS`, default 7 days).
+
     pub refresh_ttl_secs: u64,
-    /// Wrong-password lockout (`LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCK_SECS`).
+
     pub login_policy: LoginPolicy,
-    /// How often expired refresh tokens are deleted (`REFRESH_PURGE_INTERVAL_SECS`).
+
     pub purge_interval_secs: u64,
-    /// Public base URL used in mailed links (`APP_BASE_URL`).
+
     pub app_base_url: String,
-    /// If all set, an admin account is created at startup when it does not exist yet.
+
     pub bootstrap_admin: Option<BootstrapAdmin>,
 }
 

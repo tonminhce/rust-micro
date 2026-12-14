@@ -1,6 +1,3 @@
-//! Contract tests: the gRPC client against a stub `feature_flags.v1.FeatureFlags`
-//! server on a real local socket, protected by the same interceptor the real service uses.
-
 use feature_flags_proto::{
     feature_flags_server::{FeatureFlags, FeatureFlagsServer},
     Flag, GetFlagRequest,
@@ -18,7 +15,7 @@ use user_service::{
 };
 
 struct Stub {
-    /// `authorization` metadata of every call that got past the interceptor.
+
     seen_tokens: Arc<Mutex<Vec<String>>>,
 }
 
@@ -40,7 +37,7 @@ impl FeatureFlags for Stub {
         let flag = |enabled: bool| {
             Ok(Response::new(Flag {
                 name: name.clone(),
-                // Echo the request id so the test can see it crossed the wire.
+
                 description: request_id.clone(),
                 enabled,
             }))
@@ -59,7 +56,6 @@ impl FeatureFlags for Stub {
     }
 }
 
-/// Returns the server URL and the list of tokens the server has seen.
 async fn serve_stub(verifier: Arc<TokenVerifier>) -> (String, Arc<Mutex<Vec<String>>>) {
     let seen_tokens = Arc::new(Mutex::new(vec![]));
     let service = FeatureFlagsServer::with_interceptor(
@@ -123,7 +119,7 @@ async fn slow_upstream_hits_the_deadline_and_fails_closed() {
 
 #[tokio::test]
 async fn unreachable_service_is_upstream_unavailable() {
-    // Grab a free port, then close it so nothing is listening.
+
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
@@ -135,7 +131,7 @@ async fn unreachable_service_is_upstream_unavailable() {
 
 #[tokio::test]
 async fn request_id_is_sent_as_grpc_metadata() {
-    // The stub echoes the request id back in `description`; read it through the raw client.
+
     use feature_flags_proto::feature_flags_client::FeatureFlagsClient;
 
     let (url, _) = serve_stub(testing::verifier()).await;
@@ -151,14 +147,11 @@ async fn request_id_is_sent_as_grpc_metadata() {
     let flag = raw.get_flag(request).await.unwrap().into_inner();
     assert_eq!(flag.description, "req-42");
 
-    // And through our client, which must not fail when an id is supplied.
     assert!(client_for(&url, Duration::from_secs(2))
         .is_enabled("on", Some("req-42"))
         .await
         .unwrap());
 }
-
-// ---------- service-to-service authentication ----------
 
 #[tokio::test]
 async fn every_call_carries_a_service_token_and_it_is_reused() {
@@ -176,7 +169,7 @@ async fn every_call_carries_a_service_token_and_it_is_reused() {
 
 #[tokio::test]
 async fn fails_closed_when_the_server_does_not_trust_our_key() {
-    // Server only trusts key 2; the client signs with key 1.
+
     let (url, seen) = serve_stub(testing::verifier_2()).await;
 
     let err = client_for(&url, Duration::from_secs(2))

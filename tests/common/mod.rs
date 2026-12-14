@@ -5,7 +5,7 @@ use axum::body::Body;
 use bytes::Bytes;
 use sea_orm::{DatabaseConnection, EntityTrait, MockDatabase, MockExecResult};
 
-const MAX_BODY_SIZE: usize = 1024 * 1024; // 1 MB limit, adjust as needed
+const MAX_BODY_SIZE: usize = 1024 * 1024;
 pub async fn read_body(body: Body) -> Result<Bytes, Box<dyn std::error::Error>> {
     Ok(to_bytes(body, MAX_BODY_SIZE).await?)
 }

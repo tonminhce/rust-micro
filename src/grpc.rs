@@ -1,6 +1,3 @@
-//! gRPC face of the feature-flags service, for other services on the internal network.
-//! It reuses `FeatureFlagService`, so REST and gRPC always agree.
-
 use crate::error::AppError;
 use crate::services::feature_flag_service::FeatureFlagService;
 use feature_flags_proto::{feature_flags_server::FeatureFlags, Flag, GetFlagRequest};
@@ -20,7 +17,7 @@ impl FeatureFlagsGrpc {
 #[tonic::async_trait]
 impl FeatureFlags for FeatureFlagsGrpc {
     async fn get_flag(&self, request: Request<GetFlagRequest>) -> Result<Response<Flag>, Status> {
-        // Propagated by callers (originally set by the gateway) to correlate logs.
+
         let request_id = request
             .metadata()
             .get("x-request-id")

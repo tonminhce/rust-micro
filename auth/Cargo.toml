@@ -6,17 +6,11 @@ publish = false
 description = "Shared JWT (RS256) issuing/verification and axum middleware for the services."
 
 [features]
-# Exactly one crypto backend must be enabled (jsonwebtoken refuses both).
-#  - rust-crypto: pure Rust, builds anywhere (default; used for local dev on Windows).
-#  - aws-lc: AWS-LC (no RUSTSEC-2023-0071); needs a C toolchain, and NASM on Windows.
 default = ["rust-crypto"]
 rust-crypto = ["jsonwebtoken/rust_crypto"]
 aws-lc = ["jsonwebtoken/aws_lc_rs"]
-# gRPC interceptor that authenticates service-to-service calls.
 grpc = ["dep:tonic"]
-# Exposes fixed, publicly known test key pairs. Never enable outside tests.
 test-util = []
-# Redis-backed access-token revocation (RevocationStore).
 redis = ["dep:redis", "dep:rustls"]
 rustls = ["dep:rustls"]
 

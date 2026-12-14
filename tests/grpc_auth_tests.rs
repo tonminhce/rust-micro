@@ -1,5 +1,3 @@
-//! The internal gRPC API must reject callers that do not hold a service token.
-
 mod common;
 
 use common::create_mock_db;
@@ -14,7 +12,6 @@ use rust_microservice_starter_kit::{
 use std::{sync::Arc, time::Duration};
 use tonic::{Code, Request};
 
-/// Starts the real server stack (service + auth interceptor) on a local port.
 async fn serve() -> String {
     let db = create_mock_db::<feature_flags::Entity>(vec![feature_flags::Model {
         name: "beta".into(),

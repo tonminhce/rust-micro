@@ -1,9 +1,3 @@
-//! E-mail verification and password reset.
-//!
-//! Both work with one-time tokens: 256 random bits, mailed to the user, stored only as a
-//! SHA-256 digest, single use, short lived. Nothing here reveals whether an address is
-//! registered (`forgot_password` always looks the same from outside).
-
 use crate::error::AppError;
 use crate::mailer::Mailer;
 use crate::models::email_token::{self, Entity as EmailTokens, KIND_RESET, KIND_VERIFY};
@@ -21,7 +15,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct AccountSettings {
-    /// Public base URL used in mailed links, e.g. `https://api.example.com`.
+
     pub base_url: String,
     pub verify_ttl: Duration,
     pub reset_ttl: Duration,
@@ -65,9 +59,6 @@ impl AccountService {
         Self { db, mailer, auth, settings }
     }
 
-    // ---- e-mail verification -------------------------------------------------
-
-    /// Mails a fresh verification link. Older unused links stop working.
     pub async fn send_verification(&self, user: &User) -> Result<(), AppError> {
         if user.email_verified {
             return Ok(());
@@ -85,7 +76,6 @@ impl AccountService {
         self.mailer.send(&user.email, "Confirm your e-mail address", &body).await
     }
 
-    /// For a signed-in user who did not receive (or lost) the first mail.
     pub async fn resend_verification(&self, user_id: i32) -> Result<(), AppError> {
         let user = Users::find_by_id(user_id)
             .one(&self.db)
@@ -104,11 +94,6 @@ impl AccountService {
         Ok(())
     }
 
-    // ---- password reset ------------------------------------------------------
-
-    /// Always returns immediately and identically, whether or not the address exists;
-    /// the lookup and the mail happen in the background, so neither the response nor
-    /// its timing reveals which addresses are registered.
     pub fn forgot_password(self: &Arc<Self>, email: String) {
         let service = self.clone();
         tokio::spawn(async move {
@@ -118,7 +103,6 @@ impl AccountService {
         });
     }
 
-    /// The work behind [`Self::forgot_password`]; public so tests can await it.
     pub async fn process_forgot(&self, email: &str) -> Result<(), AppError> {
         let Some(user) = Users::find()
             .filter(user::Column::Email.eq(email.trim()))
@@ -144,22 +128,21 @@ impl AccountService {
     }
 
     pub async fn reset_password(&self, token: &str, new_password: &str) -> Result<(), AppError> {
-        // Check the password first so a typo does not burn the one-time token.
+
         password::validate_new(new_password)?;
         let row = self.consume_token(token, KIND_RESET).await?;
         self.auth.set_password(row.user_id, new_password).await?;
-        // The owner of the mailbox just proved it.
+
         Users::update_many()
             .col_expr(user::Column::EmailVerified, Expr::value(true))
             .filter(user::Column::Id.eq(row.user_id))
             .exec(&self.db)
             .await?;
-        // Any other outstanding reset links are now meaningless.
+
         self.invalidate(row.user_id, KIND_RESET).await?;
         Ok(())
     }
 
-    /// Deletes tokens that can never be used again.
     pub async fn purge_expired(&self) -> Result<u64, AppError> {
         let result = EmailTokens::delete_many()
             .filter(email_token::Column::ExpiresAt.lt(now_secs()))
@@ -167,8 +150,6 @@ impl AccountService {
             .await?;
         Ok(result.rows_affected)
     }
-
-    // ---- internals -----------------------------------------------------------
 
     async fn new_token(&self, user_id: i32, kind: &str, ttl: Duration) -> Result<String, AppError> {
         self.invalidate(user_id, kind).await?;
@@ -197,8 +178,6 @@ impl AccountService {
         Ok(())
     }
 
-    /// Marks the token used, atomically: of two concurrent requests with the same
-    /// token exactly one succeeds.
     async fn consume_token(&self, token: &str, kind: &str) -> Result<email_token::Model, AppError> {
         let row = EmailTokens::find()
             .filter(email_token::Column::TokenHash.eq(tokens::hash_refresh_token(token)))

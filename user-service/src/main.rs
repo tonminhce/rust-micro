@@ -25,8 +25,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Resolves on Ctrl+C or SIGTERM (what Docker and Kubernetes send on stop),
-/// letting in-flight requests finish before the process exits.
 async fn shutdown_signal() {
     let ctrl_c = async {
         tokio::signal::ctrl_c()

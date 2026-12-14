@@ -1,11 +1,9 @@
-# Kong API gateway, DB-less mode: this file is the whole configuration.
-# Clients talk only to the gateway (port 8000); the services are not published to the host.
 _format_version: "3.0"
 
 services:
   - name: feature-flags
     url: http://feature-flags:3000
-    retries: 0 # never auto-retry: POST/PATCH/DELETE are not idempotent
+    retries: 0
     connect_timeout: 2000
     read_timeout: 10000
     write_timeout: 10000
@@ -26,8 +24,6 @@ services:
         paths:
           - /api/v1/users
         strip_path: false
-      # Tighter than the rest of /auth: password guessing, and someone deliberately
-      # locking a known username out. The owner can always recover via forgot-password.
       - name: auth-login
         paths:
           - /api/v1/auth/login
@@ -38,7 +34,6 @@ services:
               minute: 10
               policy: local
               limit_by: ip
-      # Each call can send a mail: keep it from being used to spam an inbox.
       - name: auth-mail
         paths:
           - /api/v1/auth/forgot-password
@@ -50,7 +45,6 @@ services:
               minute: 5
               policy: local
               limit_by: ip
-      # Refresh/logout/reset/verify: tighter limit against token brute force.
       - name: auth-api
         paths:
           - /api/v1/auth
@@ -62,10 +56,6 @@ services:
               policy: local
               limit_by: ip
 
-# Tokens are verified inside each service (RS256, public key only), not at the gateway.
-# Kong forwards the Authorization header untouched.
-
-# Applied to every route.
 plugins:
   - name: correlation-id
     config:

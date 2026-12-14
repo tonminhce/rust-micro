@@ -1,6 +1,3 @@
-//! Outgoing e-mail. Services depend on the [`Mailer`] trait; production uses SMTP
-//! (Mailpit in local dev, any real relay elsewhere), tests use [`MemoryMailer`].
-
 use crate::error::AppError;
 use async_trait::async_trait;
 use lettre::{
@@ -25,11 +22,11 @@ pub struct SmtpMailer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SmtpTls {
-    /// Clear text. Local Mailpit only: mail and credentials travel unprotected.
+
     None,
-    /// Connect in clear text, then require an upgrade with STARTTLS (port 587).
+
     StartTls,
-    /// TLS from the first byte (port 465).
+
     Tls,
 }
 
@@ -55,8 +52,7 @@ impl SmtpTls {
 }
 
 impl SmtpMailer {
-    /// The server certificate is always verified (hostname and chain). `ca_pem` adds a
-    /// private CA to the built-in web roots; there is deliberately no "skip verification".
+
     pub fn new(
         host: &str,
         port: Option<u16>,
@@ -95,9 +91,6 @@ impl SmtpMailer {
         Ok(Self { transport: builder.build(), from })
     }
 
-    /// `SMTP_HOST` (required, else `None`), `SMTP_PORT`, `SMTP_TLS` = `none` | `starttls`
-    /// (default) | `tls`, `SMTP_USERNAME` + `SMTP_PASSWORD_FILE` (or `SMTP_PASSWORD`),
-    /// `SMTP_CA_FILE` (private CA), `MAIL_FROM`.
     pub fn from_env() -> Result<Option<Self>, AppError> {
         let Ok(host) = env::var("SMTP_HOST") else {
             return Ok(None);
@@ -151,8 +144,6 @@ impl Mailer for SmtpMailer {
     }
 }
 
-/// Used when `SMTP_HOST` is not configured: sending fails loudly instead of silently
-/// dropping verification / reset mails.
 pub struct DisabledMailer;
 
 #[async_trait]
@@ -171,14 +162,13 @@ pub struct Mail {
     pub body: String,
 }
 
-/// Collects mails in memory (tests).
 #[derive(Default)]
 pub struct MemoryMailer {
     pub sent: Mutex<Vec<Mail>>,
 }
 
 impl MemoryMailer {
-    /// First token-looking `token=<value>` found in the most recent mail to `to`.
+
     pub fn last_token_for(&self, to: &str) -> Option<String> {
         let sent = self.sent.lock().unwrap();
         let mail = sent.iter().rev().find(|m| m.to == to)?;

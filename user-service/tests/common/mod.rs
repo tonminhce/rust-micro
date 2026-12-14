@@ -32,11 +32,10 @@ pub enum FlagState {
     Unavailable,
 }
 
-/// Stands in for the feature-flags service and records which flags were asked for.
 pub struct FakeFlags {
     state: FlagState,
     pub asked: Mutex<Vec<String>>,
-    /// Request ids received alongside each question.
+
     pub request_ids: Mutex<Vec<Option<String>>>,
 }
 
@@ -71,7 +70,6 @@ fn password_hash() -> &'static str {
     HASH.get_or_init(|| password::hash(PASSWORD).unwrap())
 }
 
-/// A stored user whose password is [`PASSWORD`].
 pub fn user(id: i32, username: &str) -> user::Model {
     user::Model {
         id,
@@ -102,7 +100,6 @@ pub fn db_with(rows: Vec<Vec<user::Model>>) -> DatabaseConnection {
         .into_connection()
 }
 
-/// Like [`db_with`], plus one successful UPDATE/INSERT result (e.g. the failed-login counter).
 pub fn db_with_exec(rows: Vec<Vec<user::Model>>) -> DatabaseConnection {
     MockDatabase::new(DatabaseBackend::Postgres)
         .append_query_results(rows)

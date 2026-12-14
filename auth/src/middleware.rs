@@ -25,7 +25,6 @@ fn bearer_token(request: &Request) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
 }
 
-/// Owned token, so no borrow of the request (whose body is not `Sync`) lives across `.await`.
 fn token_of(request: &Request) -> Result<String, Response> {
     bearer_token(request)
         .map(str::to_owned)
@@ -43,10 +42,6 @@ async fn claims_of(token: Result<String, Response>, verifier: &TokenVerifier) ->
     })
 }
 
-/// Requires a valid access token. Verified [`Claims`] are placed in the request
-/// extensions; read them in handlers with `Extension<Claims>`.
-///
-/// Use with `axum::middleware::from_fn_with_state(verifier, authenticate)`.
 pub async fn authenticate(
     State(verifier): State<Arc<TokenVerifier>>,
     mut request: Request,
@@ -61,7 +56,6 @@ pub async fn authenticate(
     }
 }
 
-/// Like [`authenticate`], and additionally requires the `admin` role (403 otherwise).
 pub async fn require_admin(
     State(verifier): State<Arc<TokenVerifier>>,
     mut request: Request,

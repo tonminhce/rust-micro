@@ -1,15 +1,3 @@
-//! RS256 JWT access tokens shared by the services.
-//!
-//! * `user-service` holds the **private** key and issues tokens ([`TokenIssuer`]).
-//! * Every other service holds only **public** keys and verifies them ([`TokenVerifier`]).
-//!
-//! Every token carries a `kid` header naming the key that signed it, so keys can be
-//! rotated: publish the new public key everywhere, switch the issuer to the new key, and
-//! remove the old public key once the last token signed with it has expired.
-//!
-//! The algorithm is pinned to RS256 on verification, so tokens signed with `HS256`
-//! (using the public key as the secret) or `none` are rejected.
-
 #[cfg(feature = "grpc")]
 pub mod grpc;
 mod middleware;
@@ -41,7 +29,7 @@ pub enum AuthError {
     Issue(String),
     #[error("invalid or expired token")]
     InvalidToken,
-    /// The revocation store could not be reached, so the token cannot be vouched for.
+
     #[error("token revocation check unavailable: {0}")]
     RevocationUnavailable(String),
 }
@@ -51,8 +39,7 @@ pub enum AuthError {
 pub enum Role {
     User,
     Admin,
-    /// A service acting on its own behalf (service-to-service calls). Never assigned to
-    /// a person; it is not a valid role for a user row.
+
     Service,
 }
 
@@ -65,7 +52,6 @@ impl Role {
         }
     }
 
-    /// Roles a *person* can have. `service` is deliberately not parseable here.
     pub fn parse(value: &str) -> Option<Role> {
         match value {
             "user" => Some(Role::User),
@@ -77,7 +63,7 @@ impl Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
-    /// User id, or `service:<name>` for service tokens.
+
     pub sub: String,
     pub role: Role,
     pub iss: String,
@@ -87,13 +73,12 @@ pub struct Claims {
 }
 
 impl Claims {
-    /// `None` for service tokens, so they can never be mistaken for a user.
+
     pub fn user_id(&self) -> Option<i32> {
         self.sub.parse().ok()
     }
 }
 
-/// Who issued the token and who it is meant for. Both sides must agree.
 #[derive(Debug, Clone)]
 pub struct JwtSettings {
     pub issuer: String,
@@ -116,10 +101,9 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Reads PEM text from `NAME` (inline) or from the file named by `NAME_FILE`.
 fn pem_from_env(name: &str) -> Result<Vec<u8>, AuthError> {
     if let Ok(inline) = env::var(name) {
-        // Allow single-line values with literal `\n`.
+
         return Ok(inline.replace("\\n", "\n").into_bytes());
     }
     let file_var = format!("{name}_FILE");
@@ -156,8 +140,6 @@ impl TokenIssuer {
         })
     }
 
-    /// `JWT_PRIVATE_KEY` / `JWT_PRIVATE_KEY_FILE`, `JWT_KEY_ID` (default `v1`),
-    /// `JWT_ACCESS_TTL_SECS` (default 900).
     pub fn from_env() -> Result<Self, AuthError> {
         let ttl = match env::var("JWT_ACCESS_TTL_SECS") {
             Ok(value) => value
@@ -173,7 +155,6 @@ impl TokenIssuer {
         )
     }
 
-    /// Lifetime of user access tokens.
     pub fn ttl(&self) -> Duration {
         self.ttl
     }
@@ -182,7 +163,6 @@ impl TokenIssuer {
         self.issue_with(user_id, role, self.ttl)
     }
 
-    /// A short-lived token for one service calling another. `sub` is `service:<name>`.
     pub fn issue_service(&self, service_name: &str, ttl: Duration) -> Result<String, AuthError> {
         self.issue_with(&format!("service:{service_name}"), Role::Service, ttl)
     }
@@ -208,7 +188,7 @@ impl TokenIssuer {
 
 pub struct TokenVerifier {
     keys: std::sync::RwLock<HashMap<String, DecodingKey>>,
-    /// Set when keys come from a directory; enables `reload` / `watch_dir`.
+
     dir: Option<std::path::PathBuf>,
     validation: Validation,
     revocation: Option<Revocation>,
@@ -216,14 +196,12 @@ pub struct TokenVerifier {
 
 struct Revocation {
     store: std::sync::Arc<dyn RevocationStore>,
-    /// If the store is down: `false` rejects the request (fail closed, the default),
-    /// `true` accepts tokens that passed signature checks.
+
     fail_open: bool,
 }
 
 impl TokenVerifier {
-    /// `keys` maps key id (`kid`) to a PEM public key. Several can be trusted at once,
-    /// which is what makes rotation possible.
+
     pub fn from_keys(
         keys: &[(String, Vec<u8>)],
         settings: &JwtSettings,
@@ -233,7 +211,6 @@ impl TokenVerifier {
         }
         let parsed = parse_keys(keys)?;
 
-        // Only RS256 is accepted. Issuer, audience, subject and expiry are all mandatory.
         let mut validation = Validation::new(Algorithm::RS256);
         validation.leeway = 10;
         validation.set_issuer(&[&settings.issuer]);
@@ -248,8 +225,6 @@ impl TokenVerifier {
         })
     }
 
-    /// Also check every user access token against `store` in [`Self::verify_active`].
-    /// `fail_open` decides what happens when the store is unreachable.
     pub fn with_revocation(
         mut self,
         store: std::sync::Arc<dyn RevocationStore>,
@@ -259,15 +234,12 @@ impl TokenVerifier {
         self
     }
 
-    /// Trust every `<kid>.pem` in `dir`; `reload` / `watch_dir` then follow changes.
     pub fn from_dir(dir: &Path, settings: &JwtSettings) -> Result<Self, AuthError> {
         let mut verifier = Self::from_keys(&read_key_dir(dir)?, settings)?;
         verifier.dir = Some(dir.to_path_buf());
         Ok(verifier)
     }
 
-    /// Re-read the key directory. On any error the previous keys stay in force, so a
-    /// half-written file can never lock everybody out. Returns the trusted key ids.
     pub fn reload(&self) -> Result<Vec<String>, AuthError> {
         let dir = self
             .dir
@@ -280,9 +252,6 @@ impl TokenVerifier {
         Ok(ids)
     }
 
-    /// Poll the key directory every `interval` on a background thread, so a new
-    /// `<kid>.pem` is trusted (and a deleted one dropped) without a restart.
-    /// No-op when the verifier was not built from a directory.
     pub fn watch_dir(self: &std::sync::Arc<Self>, interval: std::time::Duration) {
         if self.dir.is_none() {
             return;
@@ -307,9 +276,6 @@ impl TokenVerifier {
         });
     }
 
-    /// Either `JWT_PUBLIC_KEYS_DIR` (every `<kid>.pem` in it is trusted; use this to
-    /// rotate keys) or a single key from `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_FILE` with
-    /// the id `JWT_KEY_ID` (default `v1`). With a directory, call `watch_dir` to pick up changes at runtime.
     pub fn from_env() -> Result<Self, AuthError> {
         let settings = JwtSettings::from_env();
         match env::var("JWT_PUBLIC_KEYS_DIR") {
@@ -321,7 +287,6 @@ impl TokenVerifier {
         }
     }
 
-    /// Ids of the trusted keys (for startup logging).
     pub fn key_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.keys.read().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
         ids.sort_unstable();
@@ -335,7 +300,7 @@ impl TokenVerifier {
         };
 
         let header = decode_header(token).map_err(|err| reject(&err))?;
-        // A token must say which key signed it, and that key must be one we trust.
+
         let kid = header.kid.ok_or_else(|| reject(&"missing kid"))?;
         let keys = self.keys.read().unwrap_or_else(|e| e.into_inner());
         let key = keys.get(&kid).ok_or_else(|| reject(&"unknown kid"))?;
@@ -347,8 +312,7 @@ impl TokenVerifier {
 }
 
 impl TokenVerifier {
-    /// [`Self::verify`] plus the revocation check. Service tokens are short-lived and are
-    /// never revoked individually, so they skip the store.
+
     pub async fn verify_active(&self, token: &str) -> Result<Claims, AuthError> {
         let claims = self.verify(token)?;
         let Some(revocation) = &self.revocation else {

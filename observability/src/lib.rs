@@ -1,11 +1,3 @@
-//! Logging and metrics shared by the services.
-//!
-//! Logging: `RUST_LOG` filters (default `info`, e.g. `RUST_LOG=info,sqlx=warn,user_service=debug`),
-//! `LOG_FORMAT=json` switches to one JSON object per line for log collectors.
-//!
-//! Metrics: `GET /metrics` in Prometheus text format. It is not routed by the gateway, so it is
-//! reachable only on the internal network.
-
 use axum::{
     extract::{MatchedPath, Request},
     http::StatusCode,
@@ -29,15 +21,10 @@ pub fn init_tracing() {
     }
 }
 
-/// Installs the process-wide recorder. Call once at startup; later calls get a fresh handle
-/// only if no recorder exists yet, otherwise `None`.
 pub fn install_metrics() -> Option<PrometheusHandle> {
     PrometheusBuilder::new().install_recorder().ok()
 }
 
-/// Counts requests and measures latency per route *pattern* (`/api/v1/users/{id}`, never the
-/// concrete URL), so label cardinality stays bounded. Add it with `Router::route_layer` so
-/// that it only sees matched routes.
 pub async fn track(request: Request, next: Next) -> Response {
     let method = request.method().to_string();
     let path = request
@@ -60,7 +47,6 @@ pub async fn track(request: Request, next: Next) -> Response {
     response
 }
 
-/// `GET /metrics`. Without a handle (recorder already installed elsewhere) it answers 503.
 pub fn metrics_router<S: Clone + Send + Sync + 'static>(handle: Option<PrometheusHandle>) -> Router<S> {
     Router::new().route(
         "/metrics",

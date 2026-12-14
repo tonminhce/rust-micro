@@ -6,7 +6,7 @@ pub struct Migration;
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Existing rows get an empty hash, which never verifies: those users must be re-created.
+
         manager
             .alter_table(
                 Table::alter()
@@ -31,7 +31,7 @@ impl MigrationTrait for Migration {
                     )
                     .col(ColumnDef::new(RefreshTokens::UserId).integer().not_null())
                     .col(ColumnDef::new(RefreshTokens::FamilyId).string().not_null())
-                    // SHA-256 of the token. The raw token is never stored.
+
                     .col(
                         ColumnDef::new(RefreshTokens::TokenHash)
                             .string()

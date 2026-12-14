@@ -26,13 +26,11 @@ use jwt_auth::{RedisRevocation, TokenIssuer, TokenVerifier};
 use sea_orm_migration::MigratorTrait;
 use std::{sync::Arc, time::Duration};
 
-/// Connects to this service's own database, applies its migrations,
-/// and wires the gRPC client for feature-flags plus JWT signing/verification.
 pub async fn build_app(config: &Config) -> Result<Router, AppError> {
-    // Fail at startup, not on the first request, if the keys are missing or malformed.
+
     let issuer = Arc::new(TokenIssuer::from_env().map_err(|e| AppError::Config(e.to_string()))?);
     let mut verifier = TokenVerifier::from_env().map_err(|e| AppError::Config(e.to_string()))?;
-    // Shared with the other services through Redis; this service also writes to it.
+
     let revocation = RedisRevocation::from_env()
         .await
         .map_err(|e| AppError::Config(e.to_string()))?
@@ -41,7 +39,7 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
         verifier = verifier.with_revocation(store.clone(), *fail_open);
     }
     let verifier = Arc::new(verifier);
-    // Pick up added/removed `<kid>.pem` files without a restart (key rotation).
+
     verifier.watch_dir(std::time::Duration::from_secs(
         std::env::var("JWT_KEYS_RELOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(30),
     ));
@@ -73,7 +71,6 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
     }
     let auth = Arc::new(auth);
 
-    // Without SMTP_HOST, sign-up still works but verification/reset mails cannot be sent.
     let mailer: Arc<dyn Mailer> = match SmtpMailer::from_env()? {
         Some(smtp) => Arc::new(smtp),
         None => {
@@ -100,7 +97,6 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
         .merge(observability::metrics_router(observability::install_metrics())))
 }
 
-/// Periodically deletes expired refresh tokens so the table does not grow forever.
 fn spawn_purge_task(auth: Arc<AuthService>, accounts: Arc<AccountService>, every: Duration) {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(every.max(Duration::from_secs(1)));

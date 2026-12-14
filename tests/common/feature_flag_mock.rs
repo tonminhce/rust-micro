@@ -6,7 +6,6 @@ use rust_microservice_starter_kit::{
 };
 use std::sync::Arc;
 
-//# @INFO: Preloaded Feature Flag Mocked Data
 pub fn create_feature_flag_service() -> FeatureFlagService {
     let mock_data = vec![
         feature_flags::Model {

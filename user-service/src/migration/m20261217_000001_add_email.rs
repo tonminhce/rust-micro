@@ -20,7 +20,6 @@ impl MigrationTrait for Migration {
             )
             .await?;
 
-        // One-time tokens mailed to users: `verify` (confirm address) or `reset` (new password).
         manager
             .create_table(
                 Table::create()

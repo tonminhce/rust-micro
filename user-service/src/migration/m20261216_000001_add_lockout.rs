@@ -26,7 +26,6 @@ impl MigrationTrait for Migration {
             )
             .await?;
 
-        // Lets the periodic purge delete expired refresh tokens without scanning the table.
         manager
             .create_index(
                 Index::create()

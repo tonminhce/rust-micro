@@ -2,9 +2,8 @@ syntax = "proto3";
 
 package feature_flags.v1;
 
-// Internal service-to-service API. External clients use REST through the gateway.
 service FeatureFlags {
-  // Returns NOT_FOUND if the flag does not exist.
+
   rpc GetFlag(GetFlagRequest) returns (Flag);
 }
 
