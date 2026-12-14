@@ -1,0 +1,16 @@
+[package]
+name = "feature-flags-proto"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Shared gRPC contract of the feature-flags service. Generated code only; no business logic."
+
+[dependencies]
+tonic = "0.14.10"
+tonic-prost = "0.14.10"
+prost = "0.14.6"
+
+[build-dependencies]
+tonic-prost-build = "0.14.10"
+# Ships a protoc binary, so no system protoc is needed (Windows, CI, Docker).
+protoc-bin-vendored = "3.3.0"

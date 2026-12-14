@@ -1,0 +1,61 @@
+# Kong API gateway, DB-less mode: this file is the whole configuration.
+# Clients talk only to the gateway (port 8000); the services are not published to the host.
+_format_version: "3.0"
+
+services:
+  - name: feature-flags
+    url: http://feature-flags:3000
+    retries: 0 # never auto-retry: POST/PATCH/DELETE are not idempotent
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    routes:
+      - name: feature-flags-api
+        paths:
+          - /api/v1/feature_flags
+        strip_path: false
+
+  - name: user-service
+    url: http://user-service:3001
+    retries: 0
+    connect_timeout: 2000
+    read_timeout: 10000
+    write_timeout: 10000
+    routes:
+      - name: user-service-api
+        paths:
+          - /api/v1/users
+        strip_path: false
+      # Login/refresh/logout: tighter limit against password guessing and token brute force.
+      - name: auth-api
+        paths:
+          - /api/v1/auth
+        strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 20
+              policy: local
+              limit_by: ip
+
+# Tokens are verified inside each service (RS256, public key only), not at the gateway.
+# Kong forwards the Authorization header untouched.
+
+# Applied to every route.
+plugins:
+  - name: correlation-id
+    config:
+      header_name: X-Request-ID
+      generator: uuid
+      echo_downstream: true
+
+  - name: rate-limiting
+    config:
+      minute: 120
+      policy: local
+      limit_by: ip
+
+  - name: request-size-limiting
+    config:
+      allowed_payload_size: 1
+      size_unit: megabytes

@@ -5,11 +5,16 @@ use axum::{
     http::{Request, StatusCode},
 };
 use rust_microservice_starter_kit::models::feature_flags::Model as FeatureFlag;
+use jwt_auth::{testing, Role};
 use serde_json::{json, Value};
 use tower::ServiceExt; // for `oneshot` and `ready`
 
 use crate::common::feature_flag_mock;
 use crate::common::read_body;
+
+fn admin() -> String {
+    format!("Bearer {}", testing::token(1, Role::Admin))
+}
 
 #[tokio::test]
 async fn test_health_check() {
@@ -38,6 +43,7 @@ async fn test_get_all_feature_flags() {
         .oneshot(
             Request::builder()
                 .uri("/api/v1/feature_flags")
+                .header("Authorization", admin())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -64,6 +70,7 @@ async fn test_delete_feature_flag() {
             Request::builder()
                 .method("DELETE")
                 .uri("/api/v1/feature_flags/flag--sample-deleted")
+                .header("Authorization", admin())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -84,6 +91,7 @@ async fn test_get_specific_feature_flag() {
         .oneshot(
             Request::builder()
                 .uri("/api/v1/feature_flags/new_flag")
+                .header("Authorization", admin())
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -115,6 +123,7 @@ async fn test_create_feature_flag() {
                 .method("POST")
                 .uri("/api/v1/feature_flags")
                 .header("Content-Type", "application/json")
+                .header("Authorization", admin())
                 .body(Body::from(new_flag.to_string()))
                 .unwrap(),
         )
@@ -129,4 +138,57 @@ async fn test_create_feature_flag() {
     assert_eq!(created_flag.name, "new_flag");
     assert_eq!(created_flag.description, "New test flag");
     assert_eq!(created_flag.enabled as u8, 1);
+}
+
+#[tokio::test]
+async fn flag_management_requires_authentication() {
+    for (method, uri) in [
+        ("GET", "/api/v1/feature_flags"),
+        ("POST", "/api/v1/feature_flags"),
+        ("GET", "/api/v1/feature_flags/new_flag"),
+        ("PATCH", "/api/v1/feature_flags/new_flag"),
+        ("DELETE", "/api/v1/feature_flags/new_flag"),
+    ] {
+        let app = feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
+        let response = app
+            .oneshot(Request::builder().method(method).uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn plain_users_cannot_manage_flags() {
+    let user = format!("Bearer {}", testing::token(7, Role::User));
+    for (method, uri) in [
+        ("GET", "/api/v1/feature_flags"),
+        ("POST", "/api/v1/feature_flags"),
+        ("PATCH", "/api/v1/feature_flags/new_flag"),
+        ("DELETE", "/api/v1/feature_flags/new_flag"),
+    ] {
+        let app = feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header("Authorization", &user)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+}
+
+#[tokio::test]
+async fn health_check_stays_public() {
+    let app = feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
+    let response = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }

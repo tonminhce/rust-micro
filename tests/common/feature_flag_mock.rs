@@ -31,5 +31,5 @@ pub fn create_feature_flag_service() -> FeatureFlagService {
 }
 
 pub fn create_test_app(service: FeatureFlagService) -> Router {
-    routes::create_router(Arc::new(service))
+    routes::create_router(Arc::new(service), jwt_auth::testing::verifier())
 }

@@ -1,0 +1,42 @@
+[package]
+name = "user-service"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "User registration service. Owns its own database and asks feature-flags whether registration is open."
+
+[lib]
+name = "user_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "user_service"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+tokio = { version = "1.54", features = ["full"] }
+tower-http = { version = "0.7.1", features = ["trace", "request-id"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+thiserror = "2.0.21"
+dotenv = "0.15.0"
+async-trait = "0.1.92"
+# rustls everywhere: no OpenSSL, no Perl, no system libssl.
+sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros"] }
+sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-postgres"] }
+tonic = "0.14.10"
+feature-flags-proto = { path = "../proto" }
+jwt-auth = { path = "../auth" }
+argon2 = "0.6.0"
+sha2 = "0.11.3"
+base64 = "0.23.1"
+getrandom = "0.4"
+
+[dev-dependencies]
+sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "mock"] }
+tower = "0.5.3"
+jwt-auth = { path = "../auth", features = ["test-util"] }
+tokio-stream = { version = "0.1", features = ["net"] }

@@ -29,17 +29,17 @@ pub async fn status() -> (StatusCode, Json<HealthCheck<Route>>) {
         Route {
             name: "[Find Record]".to_string(),
             method: "GET".to_string(),
-            path: "/api/v1/feature_flags/:name".to_string(),
+            path: "/api/v1/feature_flags/{name}".to_string(),
         },
         Route {
             name: "[Update Record]".to_string(),
             method: "PUT".to_string(),
-            path: "/api/v1/feature_flags/:name".to_string(),
+            path: "/api/v1/feature_flags/{name}".to_string(),
         },
         Route {
             name: "[Delete Record]".to_string(),
             method: "DELETE".to_string(),
-            path: "/api/v1/feature_flags/:name".to_string(),
+            path: "/api/v1/feature_flags/{name}".to_string(),
         },
     ];
 

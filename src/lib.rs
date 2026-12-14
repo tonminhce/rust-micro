@@ -2,22 +2,46 @@ pub mod api;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod grpc;
 pub mod models;
 pub mod services;
 
 use axum::Router;
+use feature_flags_proto::feature_flags_server::FeatureFlagsServer;
+use jwt_auth::TokenVerifier;
 use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 
 use crate::api::routes::create_router;
 use crate::error::AppError;
+use crate::grpc::FeatureFlagsGrpc;
 use crate::services::feature_flag_service::FeatureFlagService;
 
-pub async fn run_app() -> Result<Router, AppError> {
+/// Both faces of the service, sharing one `FeatureFlagService` (and one DB pool).
+pub struct App {
+    /// REST API (published through the gateway).
+    pub rest: Router,
+    /// gRPC API (internal network only).
+    pub grpc: FeatureFlagsServer<FeatureFlagsGrpc>,
+}
+
+pub async fn build_app() -> Result<App, AppError> {
+    // Only the public key lives here: this service can verify tokens but never issue them.
+    // Fail at startup, not on the first request, if it is missing or malformed.
+    let verifier = Arc::new(
+        TokenVerifier::from_env().map_err(|err| AppError::ConfigError(err.to_string()))?,
+    );
+
     let connection = db::connect().await?;
 
     let feature_flag_service = Arc::new(FeatureFlagService::new(connection));
-    let app = create_router(feature_flag_service).layer(TraceLayer::new_for_http());
+    let rest = create_router(feature_flag_service.clone(), verifier).layer(TraceLayer::new_for_http());
+    let grpc = FeatureFlagsServer::new(FeatureFlagsGrpc::new(feature_flag_service));
 
-    Ok(app)
+    Ok(App { rest, grpc })
+}
+
+/// REST router only. Kept for callers that do not need gRPC.
+pub async fn run_app() -> Result<Router, AppError> {
+    Ok(build_app().await?.rest)
 }

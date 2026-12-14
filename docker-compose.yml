@@ -1,8 +1,142 @@
+# Local development stack. Dev-only credentials: never reuse them outside this file.
+#
+#   client -> gateway (Kong, :8000) -> feature-flags -> feature-flags-db
+#                                   -> user-service  -> user-db
+#                                         user-service --gRPC--> feature-flags :50051
+#
+# Each service owns its own database; no service connects to another service's DB.
+# Only the gateway is published to the host.
 services:
-  api:
-    image: benborla/rust-microservice-starter-kit:latest
-    env_file: ./.env
+  # One-shot: creates the RS256 key pair on first run and exits. The private key goes to a
+  # volume only user-service mounts; the public key goes to a volume both services mount.
+  # Dev convenience only: in production use your secret manager, never a compose volume.
+  jwt-keygen:
+    image: alpine/openssl:latest
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -f /private/private.pem ]; then
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /private/private.pem
+          openssl rsa -pubout -in /private/private.pem -out /public/public.pem
+        fi
+        chmod 644 /private/private.pem /public/public.pem
+    volumes:
+      - jwt_private:/private
+      - jwt_public:/public
+    restart: "no"
+
+  gateway:
+    image: kong:3.9.5
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+    volumes:
+      - ./gateway/kong.yml:/kong/kong.yml:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      - feature-flags
+      - user-service
+
+  # ---- feature-flags service -------------------------------------------------
+  feature-flags-db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: feature_flags
+      POSTGRES_PASSWORD: feature_flags
+      POSTGRES_DB: feature_flags
+    volumes:
+      - feature_flags_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U feature_flags -d feature_flags"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot job: creates the schema and seed data, then exits.
+  feature-flags-migrate:
     build:
       context: .
-    ports:
-      - "3000:3000"
+      dockerfile: migration/Dockerfile
+    environment:
+      DATABASE_URL: postgres://feature_flags:feature_flags@feature-flags-db:5432/feature_flags
+    depends_on:
+      feature-flags-db:
+        condition: service_healthy
+    restart: "no"
+
+  feature-flags:
+    image: benborla/rust-microservice-starter-kit:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://feature_flags:feature_flags@feature-flags-db:5432/feature_flags
+      # Verify-only: this service never sees the private key.
+      JWT_PUBLIC_KEY_FILE: /keys/public/public.pem
+      JWT_ISSUER: user-service
+      JWT_AUDIENCE: rust-microservice
+    volumes:
+      - jwt_public:/keys/public:ro
+    depends_on:
+      feature-flags-migrate:
+        condition: service_completed_successfully
+      jwt-keygen:
+        condition: service_completed_successfully
+
+  # ---- user-service ----------------------------------------------------------
+  user-db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: users
+      POSTGRES_PASSWORD: users
+      POSTGRES_DB: users
+    volumes:
+      - user_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U users -d users"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://users:users@user-db:5432/users
+      # Service-to-service traffic is gRPC on the internal network; never published to the host.
+      FEATURE_FLAGS_GRPC_URL: http://feature-flags:50051
+      FEATURE_FLAGS_TIMEOUT_MS: "2000"
+      PORT: "3001"
+      JWT_PRIVATE_KEY_FILE: /keys/private/private.pem
+      JWT_PUBLIC_KEY_FILE: /keys/public/public.pem
+      JWT_ISSUER: user-service
+      JWT_AUDIENCE: rust-microservice
+      JWT_ACCESS_TTL_SECS: "900"
+      JWT_REFRESH_TTL_SECS: "604800"
+      # Dev-only admin, created on first start if missing. Change it before any real use.
+      BOOTSTRAP_ADMIN_USERNAME: admin
+      BOOTSTRAP_ADMIN_PASSWORD: admin-dev-password
+      BOOTSTRAP_ADMIN_EMAIL: admin@example.com
+    volumes:
+      - jwt_private:/keys/private:ro
+      - jwt_public:/keys/public:ro
+    depends_on:
+      user-db:
+        condition: service_healthy
+      feature-flags:
+        condition: service_started
+      jwt-keygen:
+        condition: service_completed_successfully
+
+volumes:
+  feature_flags_data:
+  user_data:
+  jwt_private:
+  jwt_public:

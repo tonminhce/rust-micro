@@ -103,6 +103,76 @@ This Rust Microservice Starter Kit provides a solid foundation for building high
 
 The server should now be running on `http://localhost:3000`.
 
+## 🧩 Architecture: multiple services <a name="architecture"></a>
+
+```
+client ──REST──> Kong gateway :8000 ──> feature-flags :3000 (REST) ──> feature-flags-db
+                                    └─> user-service  :3001 (REST) ──> user-db
+                 user-service ──gRPC (internal network only)──> feature-flags :50051
+```
+
+| Service | Where | Owns | Notes |
+|---|---|---|---|
+| feature-flags | repo root (`src/`) | `feature_flag` table | REST on :3000 and gRPC on :50051 in one process. Migrations are a separate job (`migration/`) |
+| user-service | [user-service/](user-service/) | `users` table | Runs its own migrations at startup. `POST /api/v1/users` is allowed only while `allow_site_registration` is on |
+| proto | [proto/](proto/) | nothing | Shared gRPC contract ([feature_flags.proto](proto/feature_flags/v1/feature_flags.proto)); generated code only |
+| gateway | [gateway/kong.yml](gateway/kong.yml) | nothing | Kong DB-less: routing, rate limiting, request size limit, `X-Request-ID` |
+
+Rules: each service has its own database; external clients use REST through the gateway only;
+services call each other over gRPC on the Docker network (never published to the host).
+
+How user-service calls feature-flags: one lazily-connected, reused HTTP/2 channel; a 2 s deadline
+(`FEATURE_FLAGS_TIMEOUT_MS`) on every call; the gateway's `X-Request-ID` is forwarded as gRPC metadata
+and appears in both services' logs. **Fail closed**: flag off, missing, timed out, or feature-flags
+unreachable all mean registration is refused (403 / 503). Reads keep working when feature-flags is down.
+
+## 🔐 Authentication (JWT RS256)
+
+- **user-service** is the identity provider: it stores Argon2id password hashes, signs access tokens with the
+  **private** key, and manages refresh tokens. Every other service holds only the **public** key and can verify
+  tokens but never issue them (`jwt-auth` crate in [auth/](auth/)).
+- **Access token**: RS256, 15 min (`JWT_ACCESS_TTL_SECS`), claims `sub` (user id), `role`, `iss`, `aud`, `iat`, `exp`.
+  Verification pins the algorithm to RS256 and requires `exp`, `iss`, `aud` and `sub`.
+- **Refresh token**: 256-bit random opaque string, 7 days (`JWT_REFRESH_TTL_SECS`), stored only as a SHA-256 hash.
+  Each refresh **rotates** it. Replaying a used token revokes the whole login session.
+- **Roles**: `user` and `admin`. Sign-up always creates a `user`; the first admin comes from
+  `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` (created at startup if missing).
+
+| Endpoint | Access |
+|---|---|
+| `POST /api/v1/users` (sign-up), `POST /api/v1/auth/login`, `/refresh`, `/logout` | public (login routes are limited to 20 req/min per IP at the gateway) |
+| `GET /api/v1/users/me`, `GET /api/v1/users/{id}` | any valid token (`{id}`: own record, or admin) |
+| `GET /api/v1/users` | admin |
+| `/api/v1/feature_flags/**` | admin |
+
+Keys: `docker compose` generates a dev key pair on first run (`jwt-keygen`); only user-service can read the private
+one. For anything beyond local dev, supply `JWT_PRIVATE_KEY(_FILE)` / `JWT_PUBLIC_KEY(_FILE)` from a secret manager and
+change the bootstrap admin password. The REST/gRPC split is unchanged: the internal gRPC call to feature-flags is
+protected by the private network only (no per-call credentials yet).
+
+```
+curl -X POST localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"..."}'          # -> access_token + refresh_token
+curl localhost:8000/api/v1/users/me -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Run everything (Docker required, local dev credentials only):
+
+```
+docker compose up --build
+curl -X POST http://localhost:8000/api/v1/users -H 'Content-Type: application/json' \
+  -d '{"username":"alice","email":"alice@example.com","password":"a-long-password"}'
+```
+
+Tests: `cargo test --workspace` needs no Docker or database. The PostgreSQL integration tests
+(duplicate username/email -> 409) are `#[ignore]`d; run them against a real database with:
+
+```
+TEST_DATABASE_URL=postgres://postgres:test@localhost:5432/test cargo test --workspace -- --include-ignored
+```
+
+TLS uses rustls, so no OpenSSL or Perl is required on any platform.
+
 ## 🏗️ Project Structure <a name="project-structure"></a>
 
 ```

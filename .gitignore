@@ -1,5 +1,4 @@
 /target
 .env
 fly.toml
-Dockerfile
 /migration/target
