@@ -46,63 +46,64 @@ This Rust Microservice Starter Kit provides a solid foundation for building high
 
 ### Prerequisites <a name="prerequisites"></a>
 
-1. **Rust (latest stable version)**
-   - Visit https://www.rust-lang.org/tools/install
-   - Follow the instructions for your operating system
+- **Docker** with Compose v2: runs the whole stack (two PostgreSQL databases, Redis, Mailpit, Kong and both services).
+- **Rust (stable)** and `cargo`, only if you want to build or test outside Docker: https://www.rust-lang.org/tools/install
+- No OpenSSL, Perl or C compiler is needed for the default build (TLS is rustls, JWT crypto is pure Rust).
+  The Docker images use the `aws-lc` backend, which needs a C toolchain; see "Crypto backend" below.
 
-2. **SeaORM CLI**
-   Open a terminal and run:
-   ```
-   cargo install sea-orm-cli
-   ```
+### Quick start (Docker) <a name="installation"></a>
 
-3. **Neon PostgreSQL**
-   🎉 Elevate your database game with Neon! 🚀 Experience the power of serverless, autoscaling PostgreSQL in the cloud. Zero management, instant setup, and a generous free tier to get you started. Unleash the full potential of your applications with Neon's unrivaled performance and flexibility. Try Neon now and witness the revolution in PostgreSQL hosting! ⚡️💪
-   
-   To get started with Neon:
-   - Visit https://neon.tech
-   - Sign up for an account
-   - Create a new project to get your database credentials
+```
+git clone https://github.com/tonminhce/rust-micro.git
+cd rust-micro
+cp .env.example .env
+```
 
-   Alternatively, if you prefer local hosting:
-   
-   **PostgreSQL (local installation)**
-   - Download from https://www.postgresql.org/download/
-   - Follow the installation guide for your operating system
+Edit `.env` and replace every value (`openssl rand -hex 24` makes a good password). Then:
 
-### Installation <a name="installation"></a>
+```
+docker compose up --build
+```
 
-1. Clone the repository
-   ```
-   git clone https://github.com/benborla/rust-microservice-starter-kit.git
-   cd rust-microservice-starter-kit
-   ```
+First start takes a few minutes (Rust build). When it is up:
 
-2. Install dependencies
-   ```
-   cargo build
-   cd migration && cargo build
-   ```
+| What | Where |
+|---|---|
+| API (through Kong) | http://localhost:8000 |
+| Mail inbox (verification / reset mails) | http://localhost:8025 |
+| Admin account | username `admin`, password = `BOOTSTRAP_ADMIN_PASSWORD` from `.env` |
 
-3. Set up the database
-   ```
-   # Create .env file 
-   cp .env.dist .env
-   # Edit your .env and replace the value of DATABASE_URL,
-   # it should be a POSTGRESQL Connection String from your Neon database or your local PostgreSQL server.
+Try it:
 
-   # Run migrations
-   cd migration
-   cargo run -- up  
-   ```
+```
+curl -X POST http://localhost:8000/api/v1/users -H 'Content-Type: application/json' \
+  -d '{"username":"alice","email":"alice@example.com","password":"a-long-password"}'
+curl -X POST http://localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"a-long-password"}'
+```
 
-4. Run the application
-   ```
-   cd ..
-   cargo run
-   ```
+Only the gateway (:8000) and the Mailpit inbox (localhost only) are published to the host. The services, databases, Redis and
+gRPC stay on the internal Docker network. For TLS + password on Redis and SMTP use the secure overlay (see "Hardened stack").
+Stop with `docker compose down`; add `-v` to also delete the databases and generated dev keys.
 
-The server should now be running on `http://localhost:3000`.
+### Running a service without Docker
+
+You need a PostgreSQL per service, the JWT keys, and (for revocation and mail) Redis and an SMTP server.
+
+```
+cargo build --workspace
+# feature-flags: schema job, then the service (REST :3000, gRPC :50051)
+cd migration && DATABASE_URL=postgres://... cargo run -- up && cd ..
+DATABASE_URL=postgres://... JWT_PUBLIC_KEY_FILE=public.pem cargo run
+# user-service (creates its own schema at start; REST :3001)
+DATABASE_URL=postgres://... JWT_PRIVATE_KEY_FILE=private.pem JWT_PUBLIC_KEY_FILE=public.pem \
+  FEATURE_FLAGS_GRPC_URL=http://localhost:50051 cargo run -p user-service
+```
+
+Generate a key pair with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem` and
+`openssl rsa -pubout -in private.pem -out public.pem`. Without `REDIS_URL` tokens cannot be revoked before they expire,
+and without `SMTP_HOST` verification and reset mails are disabled (the service logs a warning at startup).
+Any PostgreSQL works (local, Docker, or a hosted one such as Neon).
 
 ## 🧩 Architecture: multiple services <a name="architecture"></a>
 
