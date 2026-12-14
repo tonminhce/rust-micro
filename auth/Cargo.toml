@@ -17,7 +17,8 @@ grpc = ["dep:tonic"]
 # Exposes fixed, publicly known test key pairs. Never enable outside tests.
 test-util = []
 # Redis-backed access-token revocation (RevocationStore).
-redis = ["dep:redis"]
+redis = ["dep:redis", "dep:rustls"]
+rustls = ["dep:rustls"]
 
 [dependencies]
 axum = "0.8.9"
@@ -27,8 +28,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 tracing = "0.1.44"
-redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script"], optional = true }
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"], optional = true }
 async-trait = "0.1.92"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
 
 [dev-dependencies]
 jwt-auth = { path = ".", default-features = false, features = ["test-util", "grpc", "redis"] }

@@ -412,3 +412,88 @@ async fn redis_store_shares_revocations_between_connections_and_expires_them() {
 async fn unreachable_redis_is_a_startup_error() {
     assert!(jwt_auth::RedisRevocation::connect("redis://127.0.0.1:1").await.is_err());
 }
+
+// ---- Redis with TLS and a password (container: redis-server --tls-port ... --requirepass) ----
+//   TEST_REDIS_TLS_URL=rediss://localhost:26380  TEST_REDIS_CA_FILE=target/tlstest/ca.pem
+//   TEST_REDIS_PASSWORD=...                       (cert is valid for `localhost` only)
+
+#[cfg(feature = "redis")]
+mod redis_tls {
+    use jwt_auth::{RedisRevocation, RevocationStore};
+    use std::time::Duration;
+
+    /// These need a TLS Redis container; without one they report "skipped" and pass, so a
+    /// blanket `--include-ignored` (as CI runs) does not fail.
+    fn skip() -> bool {
+        let missing = std::env::var("TEST_REDIS_TLS_URL").is_err();
+        if missing {
+            eprintln!("skipped: TEST_REDIS_TLS_URL not set");
+        }
+        missing
+    }
+
+    fn url() -> String { std::env::var("TEST_REDIS_TLS_URL").expect("TEST_REDIS_TLS_URL") }
+    fn ca() -> Vec<u8> { std::fs::read(std::env::var("TEST_REDIS_CA_FILE").expect("TEST_REDIS_CA_FILE")).unwrap() }
+    fn pass() -> String { std::env::var("TEST_REDIS_PASSWORD").expect("TEST_REDIS_PASSWORD") }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn tls_with_private_ca_and_password_works() {
+        if skip() { return; }
+        let store = RedisRevocation::connect_with(&url(), Some(&pass()), Some(ca())).await.unwrap();
+        store.revoke_user("tls-user", 42, Duration::from_secs(30)).await.unwrap();
+        assert_eq!(store.not_before("tls-user").await.unwrap(), Some(42));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn password_inside_the_url_works_too() {
+        if skip() { return; }
+        let with_pw = url().replacen("rediss://", &format!("rediss://:{}@", pass()), 1);
+        assert!(RedisRevocation::connect_with(&with_pw, None, Some(ca())).await.is_ok());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn missing_or_wrong_password_is_refused() {
+        if skip() { return; }
+        assert!(RedisRevocation::connect_with(&url(), None, Some(ca())).await.is_err());
+        assert!(RedisRevocation::connect_with(&url(), Some("wrong"), Some(ca())).await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn untrusted_certificate_is_refused() {
+        if skip() { return; }
+        // No CA supplied: the private CA is not in the web roots.
+        assert!(RedisRevocation::connect_with(&url(), Some(&pass()), None).await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn certificate_for_another_hostname_is_refused() {
+        if skip() { return; }
+        let by_ip = url().replace("localhost", "127.0.0.1");
+        assert!(RedisRevocation::connect_with(&by_ip, Some(&pass()), Some(ca())).await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn plain_text_connection_to_the_tls_port_is_refused() {
+        if skip() { return; }
+        let plain = url().replacen("rediss://", "redis://", 1);
+        assert!(RedisRevocation::connect_with(&plain, Some(&pass()), None).await.is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TLS Redis"]
+    async fn errors_never_contain_the_password() {
+        if skip() { return; }
+        let secret = pass();
+        let with_pw = url().replacen("rediss://", &format!("rediss://:{secret}@"), 1);
+        // Wrong host so connecting fails; the message must not echo the URL.
+        let bad = with_pw.replace("localhost:", "localhost-nonexistent.invalid:");
+        let Err(err) = RedisRevocation::connect(&bad).await else { panic!("should fail") };
+        assert!(!err.to_string().contains(&secret), "{err}");
+    }
+}

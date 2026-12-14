@@ -1,0 +1,82 @@
+# Overlay that hardens the dev stack the way production should look:
+#   Redis: TLS only + password.   SMTP: STARTTLS required + login.
+# All certificates come from a throwaway CA generated into a volume by `tls-keygen`.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.secure.yml up --build
+#
+# In production replace tls-keygen with certificates and secrets from your own PKI / secret manager.
+services:
+  tls-keygen:
+    image: alpine/openssl:latest
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        cd /certs
+        if [ ! -f server.pem ]; then
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out ca.key
+          openssl req -x509 -new -key ca.key -sha256 -days 30 -subj "/CN=dev-ca" -out ca.pem
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out server.key
+          openssl req -new -key server.key -subj "/CN=dev-server" -out server.csr
+          printf "subjectAltName=DNS:redis,DNS:mailpit,DNS:localhost\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n" > ext.cnf
+          openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -sha256 -extfile ext.cnf -out server.pem
+          openssl rand -hex 24 > redis-pass
+          openssl rand -hex 16 > smtp-pass
+          printf "mailuser:%s\n" "$(cat smtp-pass)" > smtp-auth
+        fi
+        chmod 644 /certs/*
+    volumes:
+      - tls_certs:/certs
+    restart: "no"
+
+  redis:
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --appendonly yes --save "" --port 0 --tls-port 6379
+        --tls-cert-file /certs/server.pem --tls-key-file /certs/server.key
+        --tls-ca-cert-file /certs/ca.pem --tls-auth-clients no
+        --requirepass "$$(cat /certs/redis-pass)"
+    volumes:
+      - tls_certs:/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /certs/ca.pem --tls-expected-peer-name redis -a \"$$(cat /certs/redis-pass)\" --no-auth-warning ping | grep -q PONG"]
+    depends_on:
+      tls-keygen:
+        condition: service_completed_successfully
+
+  mailpit:
+    environment:
+      MP_SMTP_TLS_CERT: /certs/server.pem
+      MP_SMTP_TLS_KEY: /certs/server.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH_FILE: /certs/smtp-auth
+    volumes:
+      - tls_certs:/certs:ro
+    depends_on:
+      tls-keygen:
+        condition: service_completed_successfully
+
+  feature-flags:
+    environment:
+      REDIS_URL: rediss://redis:6379
+      REDIS_CA_FILE: /certs/ca.pem
+      REDIS_PASSWORD_FILE: /certs/redis-pass
+    volumes:
+      - tls_certs:/certs:ro
+
+  user-service:
+    environment:
+      REDIS_URL: rediss://redis:6379
+      REDIS_CA_FILE: /certs/ca.pem
+      REDIS_PASSWORD_FILE: /certs/redis-pass
+      SMTP_TLS: starttls
+      SMTP_CA_FILE: /certs/ca.pem
+      SMTP_USERNAME: mailuser
+      SMTP_PASSWORD_FILE: /certs/smtp-pass
+    volumes:
+      - tls_certs:/certs:ro
+
+volumes:
+  tls_certs:

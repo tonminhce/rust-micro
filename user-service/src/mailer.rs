@@ -5,7 +5,10 @@ use crate::error::AppError;
 use async_trait::async_trait;
 use lettre::{
     message::Mailbox,
-    transport::smtp::authentication::Credentials,
+    transport::smtp::{
+        authentication::Credentials,
+        client::{Certificate, Tls, TlsParameters},
+    },
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
 use std::{env, sync::Mutex};
@@ -20,39 +23,112 @@ pub struct SmtpMailer {
     from: Mailbox,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// Clear text. Local Mailpit only: mail and credentials travel unprotected.
+    None,
+    /// Connect in clear text, then require an upgrade with STARTTLS (port 587).
+    StartTls,
+    /// TLS from the first byte (port 465).
+    Tls,
+}
+
+impl SmtpTls {
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value {
+            "none" => Ok(Self::None),
+            "starttls" => Ok(Self::StartTls),
+            "tls" => Ok(Self::Tls),
+            other => Err(AppError::Config(format!(
+                "SMTP_TLS '{other}' invalid (none|starttls|tls)"
+            ))),
+        }
+    }
+
+    fn default_port(self) -> u16 {
+        match self {
+            Self::None => 1025,
+            Self::StartTls => 587,
+            Self::Tls => 465,
+        }
+    }
+}
+
 impl SmtpMailer {
-    /// `SMTP_HOST` (required), `SMTP_PORT` (1025), `SMTP_TLS` = `none` | `starttls`
-    /// (default) | `tls`, `SMTP_USERNAME` / `SMTP_PASSWORD` (optional), `MAIL_FROM`.
-    /// `none` is for local Mailpit only: credentials and mail would travel in clear text.
+    /// The server certificate is always verified (hostname and chain). `ca_pem` adds a
+    /// private CA to the built-in web roots; there is deliberately no "skip verification".
+    pub fn new(
+        host: &str,
+        port: Option<u16>,
+        tls: SmtpTls,
+        credentials: Option<(String, String)>,
+        from: &str,
+        ca_pem: Option<&[u8]>,
+    ) -> Result<Self, AppError> {
+        let bad = |what: &str, e: &dyn std::fmt::Display| AppError::Config(format!("SMTP {what}: {e}"));
+
+        let mut builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+            .port(port.unwrap_or_else(|| tls.default_port()));
+        if tls != SmtpTls::None {
+            let mut params = TlsParameters::builder(host.to_string());
+            if let Some(pem) = ca_pem {
+                params = params.add_root_certificate(
+                    Certificate::from_pem(pem).map_err(|e| bad("SMTP_CA_FILE", &e))?,
+                );
+            }
+            let params = params.build_rustls().map_err(|e| bad("TLS", &e))?;
+            builder = builder.tls(if tls == SmtpTls::Tls {
+                Tls::Wrapper(params)
+            } else {
+                Tls::Required(params)
+            });
+        } else if credentials.is_some() {
+            return Err(AppError::Config(
+                "SMTP credentials with SMTP_TLS=none would be sent in clear text; refusing".into(),
+            ));
+        }
+        if let Some((user, pass)) = credentials {
+            builder = builder.credentials(Credentials::new(user, pass));
+        }
+
+        let from = from.parse().map_err(|e| bad("MAIL_FROM", &e))?;
+        Ok(Self { transport: builder.build(), from })
+    }
+
+    /// `SMTP_HOST` (required, else `None`), `SMTP_PORT`, `SMTP_TLS` = `none` | `starttls`
+    /// (default) | `tls`, `SMTP_USERNAME` + `SMTP_PASSWORD_FILE` (or `SMTP_PASSWORD`),
+    /// `SMTP_CA_FILE` (private CA), `MAIL_FROM`.
     pub fn from_env() -> Result<Option<Self>, AppError> {
         let Ok(host) = env::var("SMTP_HOST") else {
             return Ok(None);
         };
-        let port: u16 = env::var("SMTP_PORT")
+        let port = env::var("SMTP_PORT")
             .ok()
             .map(|v| v.parse().map_err(|_| AppError::Config(format!("SMTP_PORT '{v}' invalid"))))
-            .transpose()?
-            .unwrap_or(1025);
-        let tls = env::var("SMTP_TLS").unwrap_or_else(|_| "starttls".into());
+            .transpose()?;
+        let tls = SmtpTls::parse(&env::var("SMTP_TLS").unwrap_or_else(|_| "starttls".into()))?;
 
-        let builder = match tls.as_str() {
-            "none" => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host),
-            "starttls" => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
-                .map_err(|e| AppError::Config(format!("SMTP: {e}")))?,
-            "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&host)
-                .map_err(|e| AppError::Config(format!("SMTP: {e}")))?,
-            other => return Err(AppError::Config(format!("SMTP_TLS '{other}' invalid"))),
+        let password = match (env::var("SMTP_PASSWORD_FILE"), env::var("SMTP_PASSWORD")) {
+            (Ok(path), _) => Some(
+                std::fs::read_to_string(&path)
+                    .map_err(|e| AppError::Config(format!("cannot read SMTP_PASSWORD_FILE: {e}")))?
+                    .trim()
+                    .to_string(),
+            ),
+            (_, Ok(password)) => Some(password),
+            _ => None,
         };
-        let mut builder = builder.port(port);
-        if let (Ok(user), Ok(pass)) = (env::var("SMTP_USERNAME"), env::var("SMTP_PASSWORD")) {
-            builder = builder.credentials(Credentials::new(user, pass));
-        }
+        let credentials = env::var("SMTP_USERNAME").ok().zip(password);
 
+        let ca = match env::var("SMTP_CA_FILE") {
+            Ok(path) => Some(
+                std::fs::read(&path)
+                    .map_err(|e| AppError::Config(format!("cannot read SMTP_CA_FILE {path}: {e}")))?,
+            ),
+            Err(_) => None,
+        };
         let from = env::var("MAIL_FROM").unwrap_or_else(|_| "no-reply@example.com".into());
-        let from = from
-            .parse()
-            .map_err(|e| AppError::Config(format!("MAIL_FROM '{from}' invalid: {e}")))?;
-        Ok(Some(Self { transport: builder.build(), from }))
+        Self::new(&host, port, tls, credentials, &from, ca.as_deref()).map(Some)
     }
 }
 

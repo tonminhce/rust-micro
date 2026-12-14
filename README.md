@@ -187,8 +187,13 @@ inbox at http://localhost:8025, nothing leaves your machine)
   {"token","new_password"}` sets the password, **unlocks the account**, signs out every session and marks the address
   verified. Tokens: 256 random bits, stored hashed, single use, 24 h (verify) / 1 h (reset); a newer request kills the
   older link, and a weak new password does not burn the token.
-- Config: `SMTP_HOST` (unset = mails disabled and logged), `SMTP_PORT`, `SMTP_TLS=none|starttls|tls` (default
-  `starttls`; `none` is for Mailpit only), `SMTP_USERNAME/PASSWORD`, `MAIL_FROM`, `APP_BASE_URL`.
+- Config: `SMTP_HOST` (unset = mails disabled and logged), `SMTP_PORT` (587 / 465 / 1025 by mode), `SMTP_TLS=none|starttls|tls`
+  (default `starttls`; `none` is for Mailpit only and is refused together with credentials), `SMTP_USERNAME` +
+  `SMTP_PASSWORD_FILE`, `SMTP_CA_FILE` (private CA), `MAIL_FROM`, `APP_BASE_URL`. Certificate chain and hostname are
+  always verified; there is no "accept invalid certificate" switch.
+
+**Hardened stack**: `docker compose -f docker-compose.yml -f docker-compose.secure.yml up --build` runs Redis with
+TLS + password and Mailpit with required STARTTLS + login, using a throwaway CA generated into a volume.
 
 **Immediate access-token revocation (Redis)**
 - Logout, password change and reset write one number per user to Redis (`jwt:nbf:<user id>` = "tokens issued before
@@ -198,8 +203,11 @@ inbox at http://localhost:8025, nothing leaves your machine)
   tokens with a valid signature are accepted while Redis is down. A failed signature check is never skipped.
 - JWT `iat` has one-second resolution, so a token minted in the very same second as the revocation survives. Logging
   out one device invalidates the access tokens of that user's other devices too; they recover with their refresh token.
-- Service tokens are not revoked (60 s lifetime). Redis uses AOF persistence in compose; it has no password: keep it on
-  the internal network or add `requirepass`/TLS.
+- Service tokens are not revoked (60 s lifetime). Redis uses AOF persistence in compose, so the revocation marks
+  survive a Redis restart (verified); the first request right after a restart is retried once, so it is not refused.
+- **Secure Redis**: `REDIS_URL=rediss://host:6379` (TLS), `REDIS_PASSWORD_FILE` (kept out of the URL and logs),
+  `REDIS_CA_FILE` (private CA). The certificate chain and hostname are always verified. A wrong or missing password
+  stops the service at startup.
 
 **Known limits**: Kong does not verify JWTs, the services do. Anyone who knows a username can still lock it for
 15 minutes by guessing; the owner is not stuck, because forgot/reset unlocks it, and Kong allows only 10 login
@@ -226,6 +234,9 @@ Tests: `cargo test --workspace` needs no Docker or database. The PostgreSQL and 
 TEST_DATABASE_URL=postgres://postgres:test@localhost:5432/test TEST_REDIS_URL=redis://localhost:6379 \
   cargo test --workspace -- --include-ignored
 ```
+
+TLS tests (`user-service/tests/smtp_tls_tests.rs`, `auth/tests/auth_tests.rs::redis_tls`) are `#[ignore]`d and need
+containers with a private CA (see the header of each file for the `TEST_*` variables); CI does not run them.
 
 TLS uses rustls, so no OpenSSL or Perl is required on any platform.
 
