@@ -27,6 +27,7 @@ pub fn create_router(state: AppState, verifier: Arc<TokenVerifier>) -> Router {
     // Any valid access token.
     let authenticated = Router::new()
         .route("/api/v1/users/me", get(users::me))
+        .route("/api/v1/users/me/password", post(users::change_password))
         .route("/api/v1/users/{id}", get(users::get))
         .route_layer(from_fn_with_state(verifier.clone(), authenticate));
 

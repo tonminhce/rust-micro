@@ -5,7 +5,7 @@ use axum::{
     Router,
 };
 use jwt_auth::{testing, Role};
-use sea_orm::{DatabaseBackend, DatabaseConnection, MockDatabase};
+use sea_orm::{DatabaseBackend, DatabaseConnection, MockDatabase, MockExecResult};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -15,7 +15,10 @@ use user_service::{
     error::AppError,
     models::{refresh_token, user},
     password,
-    services::{auth_service::AuthService, user_service::UserService},
+    services::{
+        auth_service::{AuthService, LoginPolicy},
+        user_service::UserService,
+    },
 };
 
 pub const PASSWORD: &str = "correct horse battery";
@@ -74,6 +77,8 @@ pub fn user(id: i32, username: &str) -> user::Model {
         email: format!("{username}@example.com"),
         password_hash: password_hash().to_string(),
         role: "user".to_string(),
+        failed_attempts: 0,
+        locked_until: 0,
     }
 }
 
@@ -94,9 +99,26 @@ pub fn db_with(rows: Vec<Vec<user::Model>>) -> DatabaseConnection {
         .into_connection()
 }
 
+/// Like [`db_with`], plus one successful UPDATE/INSERT result (e.g. the failed-login counter).
+pub fn db_with_exec(rows: Vec<Vec<user::Model>>) -> DatabaseConnection {
+    MockDatabase::new(DatabaseBackend::Postgres)
+        .append_query_results(rows)
+        .append_exec_results([MockExecResult {
+            last_insert_id: 0,
+            rows_affected: 1,
+        }])
+        .into_connection()
+}
+
 pub fn app_with(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {
     let issuer = Arc::new(testing::issuer(Duration::from_secs(900)));
-    let auth = Arc::new(AuthService::new(db.clone(), issuer, Duration::from_secs(3600)).unwrap());
+    let auth = Arc::new(AuthService::new(
+            db.clone(),
+            issuer,
+            Duration::from_secs(3600),
+            LoginPolicy::default(),
+        )
+        .unwrap());
     let users = Arc::new(UserService::new(db, flags));
     create_router(AppState { users, auth }, testing::verifier())
 }

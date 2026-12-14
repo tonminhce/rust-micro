@@ -13,6 +13,13 @@ path = "src/lib.rs"
 name = "user_service"
 path = "src/main.rs"
 
+[features]
+# Crypto backend for JWT signing; see auth/Cargo.toml. Build releases with
+# `--no-default-features --features aws-lc`.
+default = ["rust-crypto"]
+rust-crypto = ["jwt-auth/rust-crypto"]
+aws-lc = ["jwt-auth/aws-lc"]
+
 [dependencies]
 axum = "0.8.9"
 tokio = { version = "1.54", features = ["full"] }
@@ -29,7 +36,7 @@ sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustl
 sea-orm-migration = { version = "2.0.4", default-features = false, features = ["runtime-tokio-rustls", "sqlx-postgres"] }
 tonic = "0.14.10"
 feature-flags-proto = { path = "../proto" }
-jwt-auth = { path = "../auth" }
+jwt-auth = { path = "../auth", default-features = false }
 argon2 = "0.6.0"
 sha2 = "0.11.3"
 base64 = "0.23.1"
@@ -38,5 +45,5 @@ getrandom = "0.4"
 [dev-dependencies]
 sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "mock"] }
 tower = "0.5.3"
-jwt-auth = { path = "../auth", features = ["test-util"] }
+jwt-auth = { path = "../auth", default-features = false, features = ["test-util", "grpc"] }
 tokio-stream = { version = "0.1", features = ["net"] }

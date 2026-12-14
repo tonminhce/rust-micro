@@ -19,13 +19,22 @@ use tower::ServiceExt;
 use user_service::{
     api::{routes::create_router, state::AppState},
     migration::Migrator,
-    services::{auth_service::AuthService, user_service::UserService},
+    services::{
+        auth_service::{AuthService, LoginPolicy},
+        user_service::UserService,
+    },
 };
 
 // Tests run in parallel; migrate exactly once so they don't race on CREATE TABLE.
 static MIGRATED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
-async fn app_with_refresh_ttl(refresh_ttl: Duration) -> (Router, Arc<UserService>) {
+struct Harness {
+    router: Router,
+    users: Arc<UserService>,
+    auth: Arc<AuthService>,
+}
+
+async fn harness(refresh_ttl: Duration, policy: LoginPolicy) -> Harness {
     let url = std::env::var("TEST_DATABASE_URL")
         .expect("TEST_DATABASE_URL must be set to run the ignored integration tests");
     let db = Database::connect(&url).await.unwrap();
@@ -35,14 +44,24 @@ async fn app_with_refresh_ttl(refresh_ttl: Duration) -> (Router, Arc<UserService
 
     let users = Arc::new(UserService::new(db.clone(), FakeFlags::new(FlagState::Enabled)));
     let auth = Arc::new(
-        AuthService::new(db, Arc::new(testing::issuer(Duration::from_secs(900))), refresh_ttl)
-            .unwrap(),
+        AuthService::new(
+            db,
+            Arc::new(testing::issuer(Duration::from_secs(900))),
+            refresh_ttl,
+            policy,
+        )
+        .unwrap(),
     );
     let router = create_router(
-        AppState { users: users.clone(), auth },
+        AppState { users: users.clone(), auth: auth.clone() },
         testing::verifier(),
     );
-    (router, users)
+    Harness { router, users, auth }
+}
+
+async fn app_with_refresh_ttl(refresh_ttl: Duration) -> (Router, Arc<UserService>) {
+    let h = harness(refresh_ttl, LoginPolicy::default()).await;
+    (h.router, h.users)
 }
 
 async fn app() -> Router {
@@ -301,4 +320,227 @@ async fn only_an_admin_can_list_users() {
     let (status, list) = send(&app, get("/api/v1/users", Some(bearer(&admin_tokens)))).await;
     assert_eq!(status, StatusCode::OK);
     assert!(list.as_array().unwrap().iter().any(|u| u["username"] == admin && u["role"] == "admin"));
+}
+
+// ---------- lockout ----------
+
+async fn login_status(app: &Router, name: &str, password: &str) -> StatusCode {
+    send(
+        app,
+        post_json("/api/v1/auth/login", json!({ "username": name, "password": password })),
+    )
+    .await
+    .0
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn repeated_wrong_passwords_lock_the_account_until_it_expires() {
+    // Lock after 3 failures, for 2 seconds.
+    let h = harness(
+        Duration::from_secs(3600),
+        LoginPolicy { max_failed_attempts: 3, lock_secs: 2 },
+    )
+    .await;
+    let name = unique("lock");
+    register(&h.router, &name).await;
+
+    for _ in 0..3 {
+        assert_eq!(login_status(&h.router, &name, "wrong password!").await, StatusCode::UNAUTHORIZED);
+    }
+    // Locked: even the correct password is refused, with the same answer as a wrong one.
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn a_successful_login_resets_the_failure_counter() {
+    let h = harness(
+        Duration::from_secs(3600),
+        LoginPolicy { max_failed_attempts: 3, lock_secs: 60 },
+    )
+    .await;
+    let name = unique("reset");
+    register(&h.router, &name).await;
+
+    // Two failures, a success, then two more failures: never three in a row.
+    for _ in 0..2 {
+        login_status(&h.router, &name, "wrong password!").await;
+    }
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+    for _ in 0..2 {
+        login_status(&h.router, &name, "wrong password!").await;
+    }
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn after_a_lock_expires_one_more_failure_does_not_relock_immediately() {
+    let h = harness(
+        Duration::from_secs(3600),
+        LoginPolicy { max_failed_attempts: 2, lock_secs: 2 },
+    )
+    .await;
+    let name = unique("relock");
+    register(&h.router, &name).await;
+
+    for _ in 0..2 {
+        login_status(&h.router, &name, "wrong password!").await;
+    }
+    tokio::time::sleep(Duration::from_secs(3)).await;
+
+    // The counter restarts: this single failure must not lock the account again.
+    assert_eq!(login_status(&h.router, &name, "wrong password!").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn concurrent_wrong_guesses_are_all_counted() {
+    let h = harness(
+        Duration::from_secs(3600),
+        LoginPolicy { max_failed_attempts: 5, lock_secs: 60 },
+    )
+    .await;
+    let name = unique("burst");
+    register(&h.router, &name).await;
+
+    // Five guesses at once must lock it, even though they race.
+    let guesses = (0..5).map(|_| login_status(&h.router, &name, "wrong password!"));
+    futures_join_all(guesses).await;
+
+    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+}
+
+async fn futures_join_all<F: std::future::Future>(futures: impl IntoIterator<Item = F>) {
+    let handles: Vec<_> = futures.into_iter().map(|f| async move { f.await; }).collect();
+    let mut set = Vec::new();
+    for handle in handles {
+        set.push(handle);
+    }
+    // Poll all concurrently on this task.
+    let mut pinned: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + '_>>> =
+        set.into_iter().map(|f| Box::pin(f) as _).collect();
+    std::future::poll_fn(move |cx| {
+        pinned.retain_mut(|f| f.as_mut().poll(cx).is_pending());
+        if pinned.is_empty() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+}
+
+// ---------- change password ----------
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn changing_the_password_ends_all_sessions_and_switches_the_login() {
+    let app = app().await;
+    let name = unique("chpw");
+    register(&app, &name).await;
+    let tokens = login(&app, &name).await;
+    let refresh_token = tokens["refresh_token"].as_str().unwrap().to_string();
+
+    let mut change = post_json(
+        "/api/v1/users/me/password",
+        json!({ "current_password": PASSWORD, "new_password": "a brand new passphrase" }),
+    );
+    change.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+    let (status, _) = send(&app, change).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Old password dead, new one works, and the old session cannot be refreshed.
+    assert_eq!(login_status(&app, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(login_status(&app, &name, "a brand new passphrase").await, StatusCode::OK);
+    assert_eq!(refresh(&app, &refresh_token).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn changing_the_password_needs_the_current_one_and_a_strong_new_one() {
+    let app = app().await;
+    let name = unique("chpw2");
+    register(&app, &name).await;
+    let tokens = login(&app, &name).await;
+
+    let attempt = |current: &str, new: &str| {
+        let mut request = post_json(
+            "/api/v1/users/me/password",
+            json!({ "current_password": current, "new_password": new }),
+        );
+        request.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+        request
+    };
+
+    let (status, _) = send(&app, attempt("not my password", "a brand new passphrase")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = send(&app, attempt(PASSWORD, "short")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Nothing changed.
+    assert_eq!(login_status(&app, &name, PASSWORD).await, StatusCode::OK);
+}
+
+// ---------- housekeeping ----------
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn purge_deletes_expired_refresh_tokens_and_keeps_live_ones() {
+    let expired = harness(Duration::from_secs(0), LoginPolicy::default()).await;
+    let name = unique("purge");
+    register(&expired.router, &name).await;
+    let dead = login(&expired.router, &name).await;
+
+    let live = harness(Duration::from_secs(3600), LoginPolicy::default()).await;
+    let alive = login(&live.router, &name).await;
+
+    let removed = expired.auth.purge_expired().await.unwrap();
+    assert!(removed >= 1, "expected the expired token to be deleted");
+
+    // The expired one is gone (unknown now), the live one still rotates.
+    assert_eq!(refresh(&live.router, dead["refresh_token"].as_str().unwrap()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(refresh(&live.router, alive["refresh_token"].as_str().unwrap()).await.0, StatusCode::OK);
+}
+
+// ---------- unicode ----------
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn unicode_passwords_and_usernames_round_trip() {
+    let app = app().await;
+    let name = unique("người-dùng-");
+    let password = "mật-khẩu-日本語-🔐-ünïcödé";
+
+    let (status, _) = send(
+        &app,
+        post_json(
+            "/api/v1/users",
+            json!({ "username": name, "email": format!("{}@example.com", unique("u")), "password": password }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    assert_eq!(login_status(&app, &name, password).await, StatusCode::OK);
+    assert_eq!(login_status(&app, &name, "mật-khẩu-日本語-🔓-ünïcödé").await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
+async fn length_limit_counts_characters_not_bytes() {
+    let app = app().await;
+    // 8 emoji = 8 characters but 32 bytes: must be accepted. 7 must be refused.
+    for (password, expected) in [("🔐".repeat(8), StatusCode::CREATED), ("🔐".repeat(7), StatusCode::BAD_REQUEST)] {
+        let name = unique("emoji");
+        let (status, _) = send(
+            &app,
+            post_json(
+                "/api/v1/users",
+                json!({ "username": name, "email": format!("{name}@example.com"), "password": password }),
+            ),
+        )
+        .await;
+        assert_eq!(status, expected);
+    }
 }

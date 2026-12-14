@@ -284,7 +284,7 @@ async fn login_returns_a_verifiable_rs256_access_token() {
 #[tokio::test]
 async fn wrong_password_and_unknown_user_look_identical() {
     let wrong_password = app(
-        db_with(vec![vec![user(7, "bob")]]),
+        db_with_exec(vec![vec![user(7, "bob")]]),
         FakeFlags::new(FlagState::Enabled),
     )
     .oneshot(post_json(
@@ -312,7 +312,7 @@ async fn user_with_empty_stored_hash_cannot_log_in() {
     // Rows that predate password support carry an empty hash.
     let mut legacy = user(3, "legacy");
     legacy.password_hash = String::new();
-    let app = app(db_with(vec![vec![legacy]]), FakeFlags::new(FlagState::Enabled));
+    let app = app(db_with_exec(vec![vec![legacy]]), FakeFlags::new(FlagState::Enabled));
 
     let response = app
         .oneshot(post_json(
@@ -353,4 +353,57 @@ async fn health_and_ready_probes_respond() {
     // Readiness must not depend on the feature-flags service.
     assert_eq!(health.status(), StatusCode::OK);
     assert_eq!(ready.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn changing_password_requires_a_token() {
+    let app = app(db_with(vec![]), FakeFlags::new(FlagState::Enabled));
+
+    let response = app
+        .oneshot(post_json(
+            "/api/v1/users/me/password",
+            json!({ "current_password": PASSWORD, "new_password": "another long password" }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn weak_new_password_is_rejected_before_touching_the_database() {
+    // No query results queued: reaching the DB would be a 500.
+    let app = app(db_with(vec![]), FakeFlags::new(FlagState::Enabled));
+    let mut request = post_json(
+        "/api/v1/users/me/password",
+        json!({ "current_password": PASSWORD, "new_password": "short" }),
+    );
+    request
+        .headers_mut()
+        .insert("Authorization", bearer(7, Role::User).parse().unwrap());
+
+    let response = app.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn service_tokens_cannot_act_as_users() {
+    let app = app(db_with(vec![]), FakeFlags::new(FlagState::Enabled));
+    let service_token = testing::issuer(std::time::Duration::from_secs(900))
+        .issue_service("user-service", std::time::Duration::from_secs(60))
+        .unwrap();
+
+    let me = app
+        .clone()
+        .oneshot(get("/api/v1/users/me", Some(format!("Bearer {service_token}"))))
+        .await
+        .unwrap();
+    let list = app
+        .oneshot(get("/api/v1/users", Some(format!("Bearer {service_token}"))))
+        .await
+        .unwrap();
+
+    assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(list.status(), StatusCode::FORBIDDEN);
 }

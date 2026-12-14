@@ -37,3 +37,5 @@ jobs:
       env:
         TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/test
       run: cargo test --workspace --verbose -- --include-ignored
+    - name: Test with the aws-lc-rs JWT backend (the one the Docker images use)
+      run: cargo test -p jwt-auth -p user-service --no-default-features --features aws-lc --verbose

@@ -8,10 +8,11 @@ COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS builder
+# aws-lc-rs backend in images (maintained, no RUSTSEC-2023-0071); needs cmake/clang from this image.
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release -p user-service --recipe-path recipe.json
+RUN cargo chef cook --release -p user-service --no-default-features --features aws-lc --recipe-path recipe.json
 COPY . .
-RUN cargo build --release -p user-service --bin user_service
+RUN cargo build --release -p user-service --no-default-features --features aws-lc --bin user_service
 
 FROM debian:stable-slim AS runtime
 WORKDIR /app

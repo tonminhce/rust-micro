@@ -27,6 +27,13 @@ path = "src/main.rs"
 name = "rust_microservice_starter_kit"
 path = "src/lib.rs"
 
+[features]
+# Crypto backend for verifying JWTs; see auth/Cargo.toml. Build releases with
+# `--no-default-features --features aws-lc`.
+default = ["rust-crypto"]
+rust-crypto = ["jwt-auth/rust-crypto"]
+aws-lc = ["jwt-auth/aws-lc"]
+
 [dependencies]
 axum = "0.8.9"
 tower-http = { version = "0.7.1", features = ["trace"] }
@@ -41,7 +48,7 @@ axum-macros = "0.5.1"
 async-trait = "0.1.92"
 tonic = "0.14.10"
 feature-flags-proto = { path = "proto" }
-jwt-auth = { path = "auth" }
+jwt-auth = { path = "auth", default-features = false, features = ["grpc"] }
 
 [dev-dependencies]
 bytes = "1.12"
@@ -53,4 +60,5 @@ tower = "0.5.3"
 serde_json = "1.0.157"
 sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "mock"] }
 axum = "0.8.9"
-jwt-auth = { path = "auth", features = ["test-util"] }
+jwt-auth = { path = "auth", default-features = false, features = ["test-util"] }
+tokio-stream = { version = "0.1", features = ["net"] }

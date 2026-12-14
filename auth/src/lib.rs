@@ -1,21 +1,31 @@
 //! RS256 JWT access tokens shared by the services.
 //!
 //! * `user-service` holds the **private** key and issues tokens ([`TokenIssuer`]).
-//! * Every other service holds only the **public** key and verifies them ([`TokenVerifier`]).
+//! * Every other service holds only **public** keys and verifies them ([`TokenVerifier`]).
+//!
+//! Every token carries a `kid` header naming the key that signed it, so keys can be
+//! rotated: publish the new public key everywhere, switch the issuer to the new key, and
+//! remove the old public key once the last token signed with it has expired.
 //!
 //! The algorithm is pinned to RS256 on verification, so tokens signed with `HS256`
 //! (using the public key as the secret) or `none` are rejected.
 
+#[cfg(feature = "grpc")]
+pub mod grpc;
 mod middleware;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
 pub use middleware::{authenticate, require_admin};
 
-use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{
+    decode, decode_header, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation,
+};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     env, fs,
+    path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -34,6 +44,9 @@ pub enum AuthError {
 pub enum Role {
     User,
     Admin,
+    /// A service acting on its own behalf (service-to-service calls). Never assigned to
+    /// a person; it is not a valid role for a user row.
+    Service,
 }
 
 impl Role {
@@ -41,9 +54,11 @@ impl Role {
         match self {
             Role::User => "user",
             Role::Admin => "admin",
+            Role::Service => "service",
         }
     }
 
+    /// Roles a *person* can have. `service` is deliberately not parseable here.
     pub fn parse(value: &str) -> Option<Role> {
         match value {
             "user" => Some(Role::User),
@@ -55,7 +70,7 @@ impl Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
-    /// User id.
+    /// User id, or `service:<name>` for service tokens.
     pub sub: String,
     pub role: Role,
     pub iss: String,
@@ -65,6 +80,7 @@ pub struct Claims {
 }
 
 impl Claims {
+    /// `None` for service tokens, so they can never be mistaken for a user.
     pub fn user_id(&self) -> Option<i32> {
         self.sub.parse().ok()
     }
@@ -105,20 +121,36 @@ fn pem_from_env(name: &str) -> Result<Vec<u8>, AuthError> {
     fs::read(&path).map_err(|err| AuthError::Config(format!("cannot read {path}: {err}")))
 }
 
+fn key_id_from_env() -> String {
+    env::var("JWT_KEY_ID").unwrap_or_else(|_| "v1".into())
+}
+
 pub struct TokenIssuer {
     key: EncodingKey,
+    key_id: String,
     settings: JwtSettings,
     ttl: Duration,
 }
 
 impl TokenIssuer {
-    pub fn new(private_pem: &[u8], settings: JwtSettings, ttl: Duration) -> Result<Self, AuthError> {
+    pub fn new(
+        private_pem: &[u8],
+        key_id: &str,
+        settings: JwtSettings,
+        ttl: Duration,
+    ) -> Result<Self, AuthError> {
         let key = EncodingKey::from_rsa_pem(private_pem)
             .map_err(|err| AuthError::Config(format!("invalid RSA private key: {err}")))?;
-        Ok(Self { key, settings, ttl })
+        Ok(Self {
+            key,
+            key_id: key_id.to_string(),
+            settings,
+            ttl,
+        })
     }
 
-    /// `JWT_PRIVATE_KEY` / `JWT_PRIVATE_KEY_FILE`, `JWT_ACCESS_TTL_SECS` (default 900).
+    /// `JWT_PRIVATE_KEY` / `JWT_PRIVATE_KEY_FILE`, `JWT_KEY_ID` (default `v1`),
+    /// `JWT_ACCESS_TTL_SECS` (default 900).
     pub fn from_env() -> Result<Self, AuthError> {
         let ttl = match env::var("JWT_ACCESS_TTL_SECS") {
             Ok(value) => value
@@ -128,42 +160,66 @@ impl TokenIssuer {
         };
         Self::new(
             &pem_from_env("JWT_PRIVATE_KEY")?,
+            &key_id_from_env(),
             JwtSettings::from_env(),
             Duration::from_secs(ttl),
         )
     }
 
+    /// Lifetime of user access tokens.
     pub fn ttl(&self) -> Duration {
         self.ttl
     }
 
     pub fn issue(&self, user_id: &str, role: Role) -> Result<String, AuthError> {
+        self.issue_with(user_id, role, self.ttl)
+    }
+
+    /// A short-lived token for one service calling another. `sub` is `service:<name>`.
+    pub fn issue_service(&self, service_name: &str, ttl: Duration) -> Result<String, AuthError> {
+        self.issue_with(&format!("service:{service_name}"), Role::Service, ttl)
+    }
+
+    fn issue_with(&self, sub: &str, role: Role, ttl: Duration) -> Result<String, AuthError> {
         let issued_at = now();
         self.encode_claims(&Claims {
-            sub: user_id.to_string(),
+            sub: sub.to_string(),
             role,
             iss: self.settings.issuer.clone(),
             aud: self.settings.audience.clone(),
             iat: issued_at,
-            exp: issued_at + self.ttl.as_secs(),
+            exp: issued_at + ttl.as_secs(),
         })
     }
 
     pub fn encode_claims(&self, claims: &Claims) -> Result<String, AuthError> {
-        encode(&Header::new(Algorithm::RS256), claims, &self.key)
-            .map_err(|err| AuthError::Issue(err.to_string()))
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some(self.key_id.clone());
+        encode(&header, claims, &self.key).map_err(|err| AuthError::Issue(err.to_string()))
     }
 }
 
 pub struct TokenVerifier {
-    key: DecodingKey,
+    keys: HashMap<String, DecodingKey>,
     validation: Validation,
 }
 
 impl TokenVerifier {
-    pub fn new(public_pem: &[u8], settings: &JwtSettings) -> Result<Self, AuthError> {
-        let key = DecodingKey::from_rsa_pem(public_pem)
-            .map_err(|err| AuthError::Config(format!("invalid RSA public key: {err}")))?;
+    /// `keys` maps key id (`kid`) to a PEM public key. Several can be trusted at once,
+    /// which is what makes rotation possible.
+    pub fn from_keys(
+        keys: &[(String, Vec<u8>)],
+        settings: &JwtSettings,
+    ) -> Result<Self, AuthError> {
+        if keys.is_empty() {
+            return Err(AuthError::Config("no public keys configured".into()));
+        }
+        let mut parsed = HashMap::new();
+        for (kid, pem) in keys {
+            let key = DecodingKey::from_rsa_pem(pem)
+                .map_err(|err| AuthError::Config(format!("invalid RSA public key '{kid}': {err}")))?;
+            parsed.insert(kid.clone(), key);
+        }
 
         // Only RS256 is accepted. Issuer, audience, subject and expiry are all mandatory.
         let mut validation = Validation::new(Algorithm::RS256);
@@ -172,20 +228,69 @@ impl TokenVerifier {
         validation.set_audience(&[&settings.audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
 
-        Ok(Self { key, validation })
+        Ok(Self {
+            keys: parsed,
+            validation,
+        })
     }
 
-    /// `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_FILE`.
+    /// Either `JWT_PUBLIC_KEYS_DIR` (every `<kid>.pem` in it is trusted; use this to
+    /// rotate keys) or a single key from `JWT_PUBLIC_KEY` / `JWT_PUBLIC_KEY_FILE` with
+    /// the id `JWT_KEY_ID` (default `v1`). Keys are read once, at startup.
     pub fn from_env() -> Result<Self, AuthError> {
-        Self::new(&pem_from_env("JWT_PUBLIC_KEY")?, &JwtSettings::from_env())
+        let settings = JwtSettings::from_env();
+        let keys = match env::var("JWT_PUBLIC_KEYS_DIR") {
+            Ok(dir) => read_key_dir(Path::new(&dir))?,
+            Err(_) => vec![(key_id_from_env(), pem_from_env("JWT_PUBLIC_KEY")?)],
+        };
+        Self::from_keys(&keys, &settings)
+    }
+
+    /// Ids of the trusted keys (for startup logging).
+    pub fn key_ids(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> = self.keys.keys().map(String::as_str).collect();
+        ids.sort_unstable();
+        ids
     }
 
     pub fn verify(&self, token: &str) -> Result<Claims, AuthError> {
-        decode::<Claims>(token, &self.key, &self.validation)
+        let reject = |why: &dyn std::fmt::Display| {
+            tracing::debug!("token rejected: {why}");
+            AuthError::InvalidToken
+        };
+
+        let header = decode_header(token).map_err(|err| reject(&err))?;
+        // A token must say which key signed it, and that key must be one we trust.
+        let kid = header.kid.ok_or_else(|| reject(&"missing kid"))?;
+        let key = self.keys.get(&kid).ok_or_else(|| reject(&"unknown kid"))?;
+
+        decode::<Claims>(token, key, &self.validation)
             .map(|data| data.claims)
-            .map_err(|err| {
-                tracing::debug!("token rejected: {err}");
-                AuthError::InvalidToken
-            })
+            .map_err(|err| reject(&err))
     }
+}
+
+fn read_key_dir(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, AuthError> {
+    let entries = fs::read_dir(dir)
+        .map_err(|err| AuthError::Config(format!("cannot read {}: {err}", dir.display())))?;
+    let mut keys = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("pem") {
+            continue;
+        }
+        let Some(kid) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let pem = fs::read(&path)
+            .map_err(|err| AuthError::Config(format!("cannot read {}: {err}", path.display())))?;
+        keys.push((kid.to_string(), pem));
+    }
+    if keys.is_empty() {
+        return Err(AuthError::Config(format!(
+            "no <kid>.pem files in {}",
+            dir.display()
+        )));
+    }
+    Ok(keys)
 }

@@ -13,10 +13,6 @@ use std::sync::Arc;
 /// Registration is controlled by this flag, owned by the feature-flags service.
 pub const REGISTRATION_FLAG: &str = "allow_site_registration";
 
-const MIN_PASSWORD_LEN: usize = 8;
-// Bounds the work Argon2 does for one request.
-const MAX_PASSWORD_LEN: usize = 128;
-
 #[derive(Deserialize)]
 pub struct NewUser {
     pub username: String,
@@ -27,12 +23,6 @@ pub struct NewUser {
 pub struct UserService {
     db: DatabaseConnection,
     flags: Arc<dyn FeatureFlagClient>,
-}
-
-async fn hash_in_background(password: String) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || password::hash(&password))
-        .await
-        .map_err(|err| AppError::Config(format!("password hashing task failed: {err}")))?
 }
 
 impl UserService {
@@ -62,11 +52,7 @@ impl UserService {
         if !email.contains('@') {
             return Err(AppError::BadRequest("email is not valid".into()));
         }
-        if !(MIN_PASSWORD_LEN..=MAX_PASSWORD_LEN).contains(&input.password.chars().count()) {
-            return Err(AppError::BadRequest(format!(
-                "password must be {MIN_PASSWORD_LEN} to {MAX_PASSWORD_LEN} characters"
-            )));
-        }
+        password::validate_new(&input.password)?;
 
         // Fail closed: if the flag is off, missing, or cannot be read, nobody registers.
         if !self.flags.is_enabled(REGISTRATION_FLAG, request_id).await? {
@@ -75,7 +61,7 @@ impl UserService {
             ));
         }
 
-        let password_hash = hash_in_background(input.password).await?;
+        let password_hash = password::hash_async(input.password).await?;
         self.insert(username, email, password_hash, Role::User).await
     }
 
@@ -94,7 +80,7 @@ impl UserService {
         if exists {
             return Ok(());
         }
-        let password_hash = hash_in_background(password.to_string()).await?;
+        let password_hash = password::hash_async(password.to_string()).await?;
         self.insert(username.into(), email.into(), password_hash, Role::Admin)
             .await?;
         tracing::info!("bootstrap admin '{username}' created");
@@ -114,6 +100,8 @@ impl UserService {
             email: Set(email),
             password_hash: Set(password_hash),
             role: Set(role.as_str().to_string()),
+            failed_attempts: Set(0),
+            locked_until: Set(0),
         };
 
         new_user.insert(&self.db).await.map_err(|err| {

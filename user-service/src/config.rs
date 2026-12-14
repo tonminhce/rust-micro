@@ -1,4 +1,5 @@
 use crate::error::AppError;
+use crate::services::auth_service::LoginPolicy;
 use dotenv::dotenv;
 use std::env;
 
@@ -11,6 +12,10 @@ pub struct Config {
     pub port: u16,
     /// Refresh token lifetime in seconds (`JWT_REFRESH_TTL_SECS`, default 7 days).
     pub refresh_ttl_secs: u64,
+    /// Wrong-password lockout (`LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCK_SECS`).
+    pub login_policy: LoginPolicy,
+    /// How often expired refresh tokens are deleted (`REFRESH_PURGE_INTERVAL_SECS`).
+    pub purge_interval_secs: u64,
     /// If all set, an admin account is created at startup when it does not exist yet.
     pub bootstrap_admin: Option<BootstrapAdmin>,
 }
@@ -52,6 +57,14 @@ impl Config {
             Err(_) => 7 * 24 * 3600,
         };
 
+        let defaults = LoginPolicy::default();
+        let login_policy = LoginPolicy {
+            max_failed_attempts: parse_env("LOGIN_MAX_FAILED_ATTEMPTS")?
+                .unwrap_or(defaults.max_failed_attempts),
+            lock_secs: parse_env("LOGIN_LOCK_SECS")?.unwrap_or(defaults.lock_secs),
+        };
+        let purge_interval_secs = parse_env("REFRESH_PURGE_INTERVAL_SECS")?.unwrap_or(3600);
+
         let bootstrap_admin = match (
             env::var("BOOTSTRAP_ADMIN_USERNAME"),
             env::var("BOOTSTRAP_ADMIN_PASSWORD"),
@@ -71,7 +84,19 @@ impl Config {
             feature_flags_timeout_ms,
             port,
             refresh_ttl_secs,
+            login_policy,
+            purge_interval_secs,
             bootstrap_admin,
         })
+    }
+}
+
+fn parse_env<T: std::str::FromStr>(name: &str) -> Result<Option<T>, AppError> {
+    match env::var(name) {
+        Ok(value) => value
+            .parse()
+            .map(Some)
+            .map_err(|_| AppError::Config(format!("{name} '{value}' is not a valid number"))),
+        Err(_) => Ok(None),
     }
 }

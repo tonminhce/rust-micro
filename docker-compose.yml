@@ -18,9 +18,9 @@ services:
         set -e
         if [ ! -f /private/private.pem ]; then
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /private/private.pem
-          openssl rsa -pubout -in /private/private.pem -out /public/public.pem
+          openssl rsa -pubout -in /private/private.pem -out /public/v1.pem
         fi
-        chmod 644 /private/private.pem /public/public.pem
+        chmod 644 /private/private.pem /public/v1.pem
     volumes:
       - jwt_private:/private
       - jwt_public:/public
@@ -78,7 +78,8 @@ services:
     environment:
       DATABASE_URL: postgres://feature_flags:feature_flags@feature-flags-db:5432/feature_flags
       # Verify-only: this service never sees the private key.
-      JWT_PUBLIC_KEY_FILE: /keys/public/public.pem
+      # One <kid>.pem per trusted key: dropping in a new file is how keys are rotated.
+      JWT_PUBLIC_KEYS_DIR: /keys/public
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
     volumes:
@@ -115,9 +116,13 @@ services:
       FEATURE_FLAGS_TIMEOUT_MS: "2000"
       PORT: "3001"
       JWT_PRIVATE_KEY_FILE: /keys/private/private.pem
-      JWT_PUBLIC_KEY_FILE: /keys/public/public.pem
+      JWT_KEY_ID: v1
+      JWT_PUBLIC_KEYS_DIR: /keys/public
       JWT_ISSUER: user-service
       JWT_AUDIENCE: rust-microservice
+      LOGIN_MAX_FAILED_ATTEMPTS: "5"
+      LOGIN_LOCK_SECS: "900"
+      REFRESH_PURGE_INTERVAL_SECS: "3600"
       JWT_ACCESS_TTL_SECS: "900"
       JWT_REFRESH_TTL_SECS: "604800"
       # Dev-only admin, created on first start if missing. Change it before any real use.

@@ -145,10 +145,37 @@ unreachable all mean registration is refused (403 / 503). Reads keep working whe
 | `GET /api/v1/users` | admin |
 | `/api/v1/feature_flags/**` | admin |
 
-Keys: `docker compose` generates a dev key pair on first run (`jwt-keygen`); only user-service can read the private
-one. For anything beyond local dev, supply `JWT_PRIVATE_KEY(_FILE)` / `JWT_PUBLIC_KEY(_FILE)` from a secret manager and
-change the bootstrap admin password. The REST/gRPC split is unchanged: the internal gRPC call to feature-flags is
-protected by the private network only (no per-call credentials yet).
+Also: `POST /api/v1/users/me/password` (needs the current password; revokes all refresh tokens of that user).
+
+**Hardening**
+- **Lockout**: after `LOGIN_MAX_FAILED_ATTEMPTS` (5) wrong passwords the account is locked for `LOGIN_LOCK_SECS` (900).
+  A locked account answers exactly like a wrong password (same 401), and the counter is one atomic SQL update, so
+  parallel guesses cannot dodge it. Side effect: someone can lock a known username out; that is the usual trade-off.
+- **Argon2 runs off the async runtime** with a concurrency cap (one per core, max 8), so a login burst queues instead of
+  starving other requests. Under a burst, logins wait; they do not fail.
+- **Expired refresh tokens** are deleted every `REFRESH_PURGE_INTERVAL_SECS` (3600).
+- **Refresh rotation is transactional** (revoke old + insert new commit together).
+
+**Keys and rotation**
+- Every token carries a `kid`. Verifiers load all `<kid>.pem` files from `JWT_PUBLIC_KEYS_DIR` (or a single
+  `JWT_PUBLIC_KEY(_FILE)` + `JWT_KEY_ID`). Tokens with an unknown or missing `kid` are rejected.
+- Rotate: (1) add `<new>.pem` to the public key directory of every service and restart them (keys are read at startup);
+  (2) switch user-service to `JWT_KEY_ID=<new>` + the new private key; (3) after one access-token TTL (15 min)
+  delete the old public key. Access tokens signed with the old key keep working until then.
+- `docker compose` generates a dev key pair `v1` on first run. Beyond local dev, supply keys from a secret manager and
+  change the bootstrap admin password.
+
+**Service-to-service (gRPC)**: feature-flags' gRPC endpoint requires a `Role::Service` token. user-service mints a
+60 s token (`sub=service:user-service`), caches it and renews it shortly before expiry. Service tokens are rejected
+on REST user/admin routes, and user tokens are rejected on gRPC.
+
+**Crypto backend**: default `rust-crypto` (pure Rust; builds everywhere, incl. Windows without NASM). The Docker images
+and one CI step use `--no-default-features --features aws-lc` (aws-lc-rs; needs a C toolchain/cmake, NASM on Windows).
+Why two: the pure-Rust RSA crate carries RUSTSEC-2023-0071 (timing side channel); this service only *verifies*
+publicly and signs rarely, but the images use aws-lc-rs anyway.
+
+**Known limits**: access tokens cannot be revoked before expiry (15 min) without a denylist store; there is no
+password reset / e-mail verification (needs a mail provider decision); Kong does not verify JWTs, the services do.
 
 ```
 curl -X POST localhost:8000/api/v1/auth/login -H 'Content-Type: application/json' \

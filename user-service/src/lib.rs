@@ -34,6 +34,7 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
     let flags = Arc::new(GrpcFeatureFlagClient::new(
         &config.feature_flags_grpc_url,
         Duration::from_millis(config.feature_flags_timeout_ms),
+        issuer.clone(),
     )?);
     let users = Arc::new(UserService::new(db.clone(), flags));
 
@@ -47,7 +48,24 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
         db,
         issuer,
         Duration::from_secs(config.refresh_ttl_secs),
+        config.login_policy,
     )?);
+    spawn_purge_task(auth.clone(), Duration::from_secs(config.purge_interval_secs));
 
     Ok(create_router(AppState { users, auth }, verifier))
+}
+
+/// Periodically deletes expired refresh tokens so the table does not grow forever.
+fn spawn_purge_task(auth: Arc<AuthService>, every: Duration) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(every.max(Duration::from_secs(1)));
+        loop {
+            ticker.tick().await;
+            match auth.purge_expired().await {
+                Ok(0) => {}
+                Ok(removed) => tracing::info!("purged {removed} expired refresh tokens"),
+                Err(err) => tracing::warn!("refresh token purge failed: {err}"),
+            }
+        }
+    });
 }

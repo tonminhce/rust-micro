@@ -8,7 +8,8 @@ pub mod services;
 
 use axum::Router;
 use feature_flags_proto::feature_flags_server::FeatureFlagsServer;
-use jwt_auth::TokenVerifier;
+use jwt_auth::{grpc::ServiceAuthInterceptor, TokenVerifier};
+use tonic::service::interceptor::InterceptedService;
 use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 
@@ -21,8 +22,8 @@ use crate::services::feature_flag_service::FeatureFlagService;
 pub struct App {
     /// REST API (published through the gateway).
     pub rest: Router,
-    /// gRPC API (internal network only).
-    pub grpc: FeatureFlagsServer<FeatureFlagsGrpc>,
+    /// gRPC API (internal network only). Callers must present a `service` token.
+    pub grpc: InterceptedService<FeatureFlagsServer<FeatureFlagsGrpc>, ServiceAuthInterceptor>,
 }
 
 pub async fn build_app() -> Result<App, AppError> {
@@ -35,8 +36,11 @@ pub async fn build_app() -> Result<App, AppError> {
     let connection = db::connect().await?;
 
     let feature_flag_service = Arc::new(FeatureFlagService::new(connection));
-    let rest = create_router(feature_flag_service.clone(), verifier).layer(TraceLayer::new_for_http());
-    let grpc = FeatureFlagsServer::new(FeatureFlagsGrpc::new(feature_flag_service));
+    let rest = create_router(feature_flag_service.clone(), verifier.clone()).layer(TraceLayer::new_for_http());
+    let grpc = FeatureFlagsServer::with_interceptor(
+        FeatureFlagsGrpc::new(feature_flag_service),
+        ServiceAuthInterceptor::new(verifier),
+    );
 
     Ok(App { rest, grpc })
 }

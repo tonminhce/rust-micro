@@ -15,6 +15,10 @@ pub struct Model {
     pub password_hash: String,
     /// `user` or `admin`.
     pub role: String,
+    /// Consecutive wrong passwords since the last success or lock expiry.
+    pub failed_attempts: i32,
+    /// Unix seconds until which logins are refused; 0 when not locked.
+    pub locked_until: i64,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

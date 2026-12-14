@@ -9,6 +9,7 @@ use axum::{
     Extension, Json,
 };
 use jwt_auth::{Claims, Role};
+use serde::Deserialize;
 
 /// Public sign-up (gated by the `allow_site_registration` flag).
 pub async fn create(
@@ -54,4 +55,26 @@ pub async fn get(
         return Err(AppError::Forbidden("you can only read your own user".into()));
     }
     state.users.get(id).await.map(|user| Json(user.into()))
+}
+
+#[derive(Deserialize)]
+pub struct ChangePassword {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+/// Changes the caller's password and signs them out everywhere (refresh tokens revoked).
+pub async fn change_password(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(input): Json<ChangePassword>,
+) -> Result<StatusCode, AppError> {
+    let id = claims
+        .user_id()
+        .ok_or_else(|| AppError::Unauthorized("invalid token subject".into()))?;
+    state
+        .auth
+        .change_password(id, &input.current_password, &input.new_password)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
