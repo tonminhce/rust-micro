@@ -34,15 +34,22 @@ impl IntoResponse for Denied {
 }
 
 fn bearer_token(request: &Request) -> Option<&str> {
-    let value = request.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
+    let value = request
+        .headers()
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
     let (scheme, token) = value.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
 }
 
 fn token_of(request: &Request) -> Result<String, Denied> {
-    bearer_token(request)
-        .map(str::to_owned)
-        .ok_or(Denied::new(StatusCode::UNAUTHORIZED, "missing bearer token"))
+    bearer_token(request).map(str::to_owned).ok_or(Denied::new(
+        StatusCode::UNAUTHORIZED,
+        "missing bearer token",
+    ))
 }
 
 async fn claims_of(
@@ -50,13 +57,16 @@ async fn claims_of(
     verifier: &TokenVerifier,
 ) -> Result<Claims, Denied> {
     let token = token?;
-    verifier.verify_active(&token).await.map_err(|err| match err {
-        AuthError::RevocationUnavailable(_) => Denied::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "token validation temporarily unavailable",
-        ),
-        _ => Denied::new(StatusCode::UNAUTHORIZED, "invalid or expired token"),
-    })
+    verifier
+        .verify_active(&token)
+        .await
+        .map_err(|err| match err {
+            AuthError::RevocationUnavailable(_) => Denied::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "token validation temporarily unavailable",
+            ),
+            _ => Denied::new(StatusCode::UNAUTHORIZED, "invalid or expired token"),
+        })
 }
 
 pub async fn authenticate(

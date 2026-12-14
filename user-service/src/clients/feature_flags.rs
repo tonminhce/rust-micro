@@ -16,7 +16,6 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 
 #[async_trait]
 pub trait FeatureFlagClient: Send + Sync {
-
     async fn is_enabled(&self, name: &str, request_id: Option<&str>) -> Result<bool, AppError>;
 }
 
@@ -42,7 +41,6 @@ pub struct GrpcFeatureFlagClient {
 }
 
 impl GrpcFeatureFlagClient {
-
     pub fn new(
         endpoint: &str,
         deadline: Duration,

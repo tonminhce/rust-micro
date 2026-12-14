@@ -24,7 +24,11 @@ pub async fn login(
     State(state): State<AppState>,
     Json(input): Json<LoginRequest>,
 ) -> Result<Json<TokenPair>, AppError> {
-    state.auth.login(&input.username, &input.password).await.map(Json)
+    state
+        .auth
+        .login(&input.username, &input.password)
+        .await
+        .map(Json)
 }
 
 pub async fn refresh(

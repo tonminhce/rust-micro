@@ -34,10 +34,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut http_stop = stop_rx.clone();
     let mut grpc_stop = stop_rx;
 
-    let rest = axum::serve(http_listener, app.rest.into_make_service())
-        .with_graceful_shutdown(async move {
+    let rest = axum::serve(http_listener, app.rest.into_make_service()).with_graceful_shutdown(
+        async move {
             let _ = http_stop.changed().await;
-        });
+        },
+    );
     let grpc = tonic::transport::Server::builder()
         .add_service(app.grpc)
         .serve_with_shutdown(grpc_addr, async move {

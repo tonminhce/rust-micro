@@ -17,7 +17,6 @@ impl FeatureFlagsGrpc {
 #[tonic::async_trait]
 impl FeatureFlags for FeatureFlagsGrpc {
     async fn get_flag(&self, request: Request<GetFlagRequest>) -> Result<Response<Flag>, Status> {
-
         let request_id = request
             .metadata()
             .get("x-request-id")

@@ -15,7 +15,6 @@ use user_service::{
 };
 
 struct Stub {
-
     seen_tokens: Arc<Mutex<Vec<String>>>,
 }
 
@@ -31,7 +30,10 @@ impl FeatureFlags for Stub {
                 .to_string()
         };
         let request_id = header("x-request-id");
-        self.seen_tokens.lock().unwrap().push(header("authorization"));
+        self.seen_tokens
+            .lock()
+            .unwrap()
+            .push(header("authorization"));
         let name = request.into_inner().name;
 
         let flag = |enabled: bool| {
@@ -114,12 +116,14 @@ async fn slow_upstream_hits_the_deadline_and_fails_closed() {
     let err = client.is_enabled("slow", None).await.unwrap_err();
 
     assert!(matches!(err, AppError::UpstreamUnavailable(_)));
-    assert!(started.elapsed() < Duration::from_secs(2), "deadline not enforced");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "deadline not enforced"
+    );
 }
 
 #[tokio::test]
 async fn unreachable_service_is_upstream_unavailable() {
-
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
@@ -131,7 +135,6 @@ async fn unreachable_service_is_upstream_unavailable() {
 
 #[tokio::test]
 async fn request_id_is_sent_as_grpc_metadata() {
-
     use feature_flags_proto::feature_flags_client::FeatureFlagsClient;
 
     let (url, _) = serve_stub(testing::verifier()).await;
@@ -140,7 +143,9 @@ async fn request_id_is_sent_as_grpc_metadata() {
         .unwrap();
     let mut raw = FeatureFlagsClient::connect(url.clone()).await.unwrap();
     let mut request = Request::new(GetFlagRequest { name: "on".into() });
-    request.metadata_mut().insert("x-request-id", "req-42".parse().unwrap());
+    request
+        .metadata_mut()
+        .insert("x-request-id", "req-42".parse().unwrap());
     request
         .metadata_mut()
         .insert("authorization", format!("Bearer {token}").parse().unwrap());
@@ -164,12 +169,14 @@ async fn every_call_carries_a_service_token_and_it_is_reused() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 2);
     assert!(seen[0].starts_with("Bearer "));
-    assert_eq!(seen[0], seen[1], "token should be cached, not re-signed per call");
+    assert_eq!(
+        seen[0], seen[1],
+        "token should be cached, not re-signed per call"
+    );
 }
 
 #[tokio::test]
 async fn fails_closed_when_the_server_does_not_trust_our_key() {
-
     let (url, seen) = serve_stub(testing::verifier_2()).await;
 
     let err = client_for(&url, Duration::from_secs(2))

@@ -30,7 +30,10 @@ pub fn create_router(state: AppState, verifier: Arc<TokenVerifier>) -> Router {
         );
 
     let authenticated = Router::new()
-        .route("/api/v1/auth/resend-verification", post(auth::resend_verification))
+        .route(
+            "/api/v1/auth/resend-verification",
+            post(auth::resend_verification),
+        )
         .route("/api/v1/users/me", get(users::me))
         .route("/api/v1/users/me/password", post(users::change_password))
         .route("/api/v1/users/{id}", get(users::get))
@@ -46,7 +49,6 @@ pub fn create_router(state: AppState, verifier: Arc<TokenVerifier>) -> Router {
         .route_layer(axum::middleware::from_fn(observability::track))
         .with_state(state)
         .layer(TraceLayer::new_for_http())
-
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
         .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
 }

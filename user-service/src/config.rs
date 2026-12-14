@@ -40,7 +40,9 @@ impl Config {
 
         let feature_flags_timeout_ms = match env::var("FEATURE_FLAGS_TIMEOUT_MS") {
             Ok(value) => value.parse().map_err(|_| {
-                AppError::Config(format!("FEATURE_FLAGS_TIMEOUT_MS '{value}' is not a number"))
+                AppError::Config(format!(
+                    "FEATURE_FLAGS_TIMEOUT_MS '{value}' is not a number"
+                ))
             })?,
             Err(_) => 2000,
         };

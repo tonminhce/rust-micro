@@ -26,8 +26,11 @@ pub fn issuer_2(ttl: Duration) -> TokenIssuer {
 
 pub fn verifier() -> Arc<TokenVerifier> {
     Arc::new(
-        TokenVerifier::from_keys(&[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())], &settings())
-            .unwrap(),
+        TokenVerifier::from_keys(
+            &[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())],
+            &settings(),
+        )
+        .unwrap(),
     )
 }
 
@@ -36,9 +39,12 @@ pub fn verifier_with_revocation(
     fail_open: bool,
 ) -> Arc<TokenVerifier> {
     Arc::new(
-        TokenVerifier::from_keys(&[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())], &settings())
-            .unwrap()
-            .with_revocation(store, fail_open),
+        TokenVerifier::from_keys(
+            &[(KID.into(), TEST_PUBLIC_KEY.as_bytes().to_vec())],
+            &settings(),
+        )
+        .unwrap()
+        .with_revocation(store, fail_open),
     )
 }
 

@@ -47,7 +47,9 @@ pub async fn track(request: Request, next: Next) -> Response {
     response
 }
 
-pub fn metrics_router<S: Clone + Send + Sync + 'static>(handle: Option<PrometheusHandle>) -> Router<S> {
+pub fn metrics_router<S: Clone + Send + Sync + 'static>(
+    handle: Option<PrometheusHandle>,
+) -> Router<S> {
     Router::new().route(
         "/metrics",
         get(move || {

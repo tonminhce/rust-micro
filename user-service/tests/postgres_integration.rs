@@ -6,7 +6,10 @@ use jwt_auth::{testing, MemoryRevocation};
 use sea_orm::Database;
 use sea_orm_migration::MigratorTrait;
 use serde_json::{json, Value};
-use std::{sync::Arc, time::{Duration, SystemTime}};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 use tower::ServiceExt;
 use user_service::{
     api::{routes::create_router, state::AppState},
@@ -47,7 +50,10 @@ async fn harness_with(
         .get_or_init(|| async { Migrator::up(&db, None).await.unwrap() })
         .await;
 
-    let users = Arc::new(UserService::new(db.clone(), FakeFlags::new(FlagState::Enabled)));
+    let users = Arc::new(UserService::new(
+        db.clone(),
+        FakeFlags::new(FlagState::Enabled),
+    ));
 
     let revocation = Arc::new(MemoryRevocation::default());
     let auth = Arc::new(
@@ -68,10 +74,21 @@ async fn harness_with(
         settings,
     ));
     let router = create_router(
-        AppState { users: users.clone(), auth: auth.clone(), accounts: accounts.clone() },
+        AppState {
+            users: users.clone(),
+            auth: auth.clone(),
+            accounts: accounts.clone(),
+        },
         testing::verifier_with_revocation(revocation.clone(), false),
     );
-    Harness { router, users, auth, accounts, mailer, revocation }
+    Harness {
+        router,
+        users,
+        auth,
+        accounts,
+        mailer,
+        revocation,
+    }
 }
 
 async fn app_with_refresh_ttl(refresh_ttl: Duration) -> (Router, Arc<UserService>) {
@@ -94,7 +111,9 @@ fn unique(prefix: &str) -> String {
 async fn send(app: &Router, request: axum::http::Request<axum::body::Body>) -> (StatusCode, Value) {
     let response = app.clone().oneshot(request).await.unwrap();
     let status = response.status();
-    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
     let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     (status, body)
 }
@@ -102,7 +121,10 @@ async fn send(app: &Router, request: axum::http::Request<axum::body::Body>) -> (
 async fn register(app: &Router, name: &str) -> i64 {
     let (status, body) = send(
         app,
-        post_json("/api/v1/users", register_body(name, &format!("{name}@example.com"))),
+        post_json(
+            "/api/v1/users",
+            register_body(name, &format!("{name}@example.com")),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -112,7 +134,10 @@ async fn register(app: &Router, name: &str) -> i64 {
 async fn login(app: &Router, name: &str) -> Value {
     let (status, body) = send(
         app,
-        post_json("/api/v1/auth/login", json!({ "username": name, "password": PASSWORD })),
+        post_json(
+            "/api/v1/auth/login",
+            json!({ "username": name, "password": PASSWORD }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "login failed: {body}");
@@ -120,7 +145,11 @@ async fn login(app: &Router, name: &str) -> Value {
 }
 
 async fn refresh(app: &Router, token: &str) -> (StatusCode, Value) {
-    send(app, post_json("/api/v1/auth/refresh", json!({ "refresh_token": token }))).await
+    send(
+        app,
+        post_json("/api/v1/auth/refresh", json!({ "refresh_token": token })),
+    )
+    .await
 }
 
 fn bearer(tokens: &Value) -> String {
@@ -153,7 +182,10 @@ async fn duplicate_username_returns_409() {
 
     let (status, _) = send(
         &app,
-        post_json("/api/v1/users", register_body(&name, &format!("other-{name}@example.com"))),
+        post_json(
+            "/api/v1/users",
+            register_body(&name, &format!("other-{name}@example.com")),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -208,7 +240,10 @@ async fn wrong_password_is_401() {
 
     let (status, _) = send(
         &app,
-        post_json("/api/v1/auth/login", json!({ "username": name, "password": "wrong password" })),
+        post_json(
+            "/api/v1/auth/login",
+            json!({ "username": name, "password": "wrong password" }),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -273,13 +308,21 @@ async fn logout_kills_the_session() {
     let tokens = login(&app, &name).await;
     let token = tokens["refresh_token"].as_str().unwrap();
 
-    let (status, _) = send(&app, post_json("/api/v1/auth/logout", json!({ "refresh_token": token }))).await;
+    let (status, _) = send(
+        &app,
+        post_json("/api/v1/auth/logout", json!({ "refresh_token": token })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     let (status, _) = refresh(&app, token).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (status, _) = send(&app, post_json("/api/v1/auth/logout", json!({ "refresh_token": "nope" }))).await;
+    let (status, _) = send(
+        &app,
+        post_json("/api/v1/auth/logout", json!({ "refresh_token": "nope" })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
@@ -321,13 +364,20 @@ async fn only_an_admin_can_list_users() {
 
     let (status, list) = send(&app, get("/api/v1/users", Some(bearer(&admin_tokens)))).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(list.as_array().unwrap().iter().any(|u| u["username"] == admin && u["role"] == "admin"));
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|u| u["username"] == admin && u["role"] == "admin"));
 }
 
 async fn login_status(app: &Router, name: &str, password: &str) -> StatusCode {
     send(
         app,
-        post_json("/api/v1/auth/login", json!({ "username": name, "password": password })),
+        post_json(
+            "/api/v1/auth/login",
+            json!({ "username": name, "password": password }),
+        ),
     )
     .await
     .0
@@ -336,23 +386,34 @@ async fn login_status(app: &Router, name: &str, password: &str) -> StatusCode {
 #[tokio::test]
 #[ignore = "needs PostgreSQL via TEST_DATABASE_URL"]
 async fn repeated_wrong_passwords_lock_the_account_until_it_expires() {
-
     let h = harness(
         Duration::from_secs(3600),
-        LoginPolicy { max_failed_attempts: 3, lock_secs: 2 },
+        LoginPolicy {
+            max_failed_attempts: 3,
+            lock_secs: 2,
+        },
     )
     .await;
     let name = unique("lock");
     register(&h.router, &name).await;
 
     for _ in 0..3 {
-        assert_eq!(login_status(&h.router, &name, "wrong password!").await, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            login_status(&h.router, &name, "wrong password!").await,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::UNAUTHORIZED
+    );
 
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -360,7 +421,10 @@ async fn repeated_wrong_passwords_lock_the_account_until_it_expires() {
 async fn a_successful_login_resets_the_failure_counter() {
     let h = harness(
         Duration::from_secs(3600),
-        LoginPolicy { max_failed_attempts: 3, lock_secs: 60 },
+        LoginPolicy {
+            max_failed_attempts: 3,
+            lock_secs: 60,
+        },
     )
     .await;
     let name = unique("reset");
@@ -369,11 +433,17 @@ async fn a_successful_login_resets_the_failure_counter() {
     for _ in 0..2 {
         login_status(&h.router, &name, "wrong password!").await;
     }
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::OK
+    );
     for _ in 0..2 {
         login_status(&h.router, &name, "wrong password!").await;
     }
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -381,7 +451,10 @@ async fn a_successful_login_resets_the_failure_counter() {
 async fn after_a_lock_expires_one_more_failure_does_not_relock_immediately() {
     let h = harness(
         Duration::from_secs(3600),
-        LoginPolicy { max_failed_attempts: 2, lock_secs: 2 },
+        LoginPolicy {
+            max_failed_attempts: 2,
+            lock_secs: 2,
+        },
     )
     .await;
     let name = unique("relock");
@@ -392,8 +465,14 @@ async fn after_a_lock_expires_one_more_failure_does_not_relock_immediately() {
     }
     tokio::time::sleep(Duration::from_secs(3)).await;
 
-    assert_eq!(login_status(&h.router, &name, "wrong password!").await, StatusCode::UNAUTHORIZED);
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::OK);
+    assert_eq!(
+        login_status(&h.router, &name, "wrong password!").await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -401,7 +480,10 @@ async fn after_a_lock_expires_one_more_failure_does_not_relock_immediately() {
 async fn concurrent_wrong_guesses_are_all_counted() {
     let h = harness(
         Duration::from_secs(3600),
-        LoginPolicy { max_failed_attempts: 5, lock_secs: 60 },
+        LoginPolicy {
+            max_failed_attempts: 5,
+            lock_secs: 60,
+        },
     )
     .await;
     let name = unique("burst");
@@ -410,11 +492,19 @@ async fn concurrent_wrong_guesses_are_all_counted() {
     let guesses = (0..5).map(|_| login_status(&h.router, &name, "wrong password!"));
     futures_join_all(guesses).await;
 
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 async fn futures_join_all<F: std::future::Future>(futures: impl IntoIterator<Item = F>) {
-    let handles: Vec<_> = futures.into_iter().map(|f| async move { f.await; }).collect();
+    let handles: Vec<_> = futures
+        .into_iter()
+        .map(|f| async move {
+            f.await;
+        })
+        .collect();
     let mut set = Vec::new();
     for handle in handles {
         set.push(handle);
@@ -424,7 +514,11 @@ async fn futures_join_all<F: std::future::Future>(futures: impl IntoIterator<Ite
         set.into_iter().map(|f| Box::pin(f) as _).collect();
     std::future::poll_fn(move |cx| {
         pinned.retain_mut(|f| f.as_mut().poll(cx).is_pending());
-        if pinned.is_empty() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+        if pinned.is_empty() {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
     })
     .await;
 }
@@ -442,13 +536,24 @@ async fn changing_the_password_ends_all_sessions_and_switches_the_login() {
         "/api/v1/users/me/password",
         json!({ "current_password": PASSWORD, "new_password": "a brand new passphrase" }),
     );
-    change.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+    change
+        .headers_mut()
+        .insert("Authorization", bearer(&tokens).parse().unwrap());
     let (status, _) = send(&app, change).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    assert_eq!(login_status(&app, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(login_status(&app, &name, "a brand new passphrase").await, StatusCode::OK);
-    assert_eq!(refresh(&app, &refresh_token).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&app, &name, PASSWORD).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        login_status(&app, &name, "a brand new passphrase").await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        refresh(&app, &refresh_token).await.0,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]
@@ -464,7 +569,9 @@ async fn changing_the_password_needs_the_current_one_and_a_strong_new_one() {
             "/api/v1/users/me/password",
             json!({ "current_password": current, "new_password": new }),
         );
-        request.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+        request
+            .headers_mut()
+            .insert("Authorization", bearer(&tokens).parse().unwrap());
         request
     };
 
@@ -490,8 +597,18 @@ async fn purge_deletes_expired_refresh_tokens_and_keeps_live_ones() {
     let removed = expired.auth.purge_expired().await.unwrap();
     assert!(removed >= 1, "expected the expired token to be deleted");
 
-    assert_eq!(refresh(&live.router, dead["refresh_token"].as_str().unwrap()).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(refresh(&live.router, alive["refresh_token"].as_str().unwrap()).await.0, StatusCode::OK);
+    assert_eq!(
+        refresh(&live.router, dead["refresh_token"].as_str().unwrap())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        refresh(&live.router, alive["refresh_token"].as_str().unwrap())
+            .await
+            .0,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -512,7 +629,10 @@ async fn unicode_passwords_and_usernames_round_trip() {
     assert_eq!(status, StatusCode::CREATED);
 
     assert_eq!(login_status(&app, &name, password).await, StatusCode::OK);
-    assert_eq!(login_status(&app, &name, "mật-khẩu-日本語-🔓-ünïcödé").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&app, &name, "mật-khẩu-日本語-🔓-ünïcödé").await,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]
@@ -520,7 +640,10 @@ async fn unicode_passwords_and_usernames_round_trip() {
 async fn length_limit_counts_characters_not_bytes() {
     let app = app().await;
 
-    for (password, expected) in [("🔐".repeat(8), StatusCode::CREATED), ("🔐".repeat(7), StatusCode::BAD_REQUEST)] {
+    for (password, expected) in [
+        ("🔐".repeat(8), StatusCode::CREATED),
+        ("🔐".repeat(7), StatusCode::BAD_REQUEST),
+    ] {
         let name = unique("emoji");
         let (status, _) = send(
             &app,
@@ -560,13 +683,21 @@ async fn signup_mails_a_link_and_verifying_it_marks_the_email_verified() {
     assert_eq!(me["email_verified"], false);
 
     let token = wait_for_token(&h.mailer, &email_of(&name)).await;
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/verify-email", json!({ "token": token }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/verify-email", json!({ "token": token })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     let (_, me) = send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens)))).await;
     assert_eq!(me["email_verified"], true);
 
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/verify-email", json!({ "token": token }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/verify-email", json!({ "token": token })),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -578,7 +709,11 @@ async fn the_link_in_the_mail_works_as_a_plain_get() {
     register(&h.router, &name).await;
     let token = wait_for_token(&h.mailer, &email_of(&name)).await;
 
-    let (status, _) = send(&h.router, get(&format!("/api/v1/auth/verify-email?token={token}"), None)).await;
+    let (status, _) = send(
+        &h.router,
+        get(&format!("/api/v1/auth/verify-email?token={token}"), None),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
@@ -588,7 +723,10 @@ async fn bad_or_expired_verification_tokens_are_refused() {
     let h = harness_with(
         Duration::from_secs(3600),
         LoginPolicy::default(),
-        AccountSettings { verify_ttl: Duration::from_secs(0), ..AccountSettings::default() },
+        AccountSettings {
+            verify_ttl: Duration::from_secs(0),
+            ..AccountSettings::default()
+        },
     )
     .await;
     let name = unique("expired");
@@ -596,7 +734,11 @@ async fn bad_or_expired_verification_tokens_are_refused() {
     let token = wait_for_token(&h.mailer, &email_of(&name)).await;
 
     for t in [token.as_str(), "not-a-token", ""] {
-        let (status, _) = send(&h.router, post_json("/api/v1/auth/verify-email", json!({ "token": t }))).await;
+        let (status, _) = send(
+            &h.router,
+            post_json("/api/v1/auth/verify-email", json!({ "token": t })),
+        )
+        .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "token {t:?}");
     }
 }
@@ -610,24 +752,44 @@ async fn resend_needs_a_login_and_replaces_the_old_link() {
     let first = wait_for_token(&h.mailer, &email_of(&name)).await;
     let tokens = login(&h.router, &name).await;
 
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/resend-verification", json!({}))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/resend-verification", json!({})),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let mut request = post_json("/api/v1/auth/resend-verification", json!({}));
-    request.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+    request
+        .headers_mut()
+        .insert("Authorization", bearer(&tokens).parse().unwrap());
     let (status, _) = send(&h.router, request).await;
     assert_eq!(status, StatusCode::ACCEPTED);
 
     let second = wait_for_token(&h.mailer, &email_of(&name)).await;
     assert_ne!(first, second);
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/verify-email", json!({ "token": first }))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "the older link must be dead");
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/verify-email", json!({ "token": second }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/verify-email", json!({ "token": first })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the older link must be dead"
+    );
+    let (status, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/verify-email", json!({ "token": second })),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
     let before = h.mailer.sent.lock().unwrap().len();
     let mut request = post_json("/api/v1/auth/resend-verification", json!({}));
-    request.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+    request
+        .headers_mut()
+        .insert("Authorization", bearer(&tokens).parse().unwrap());
     send(&h.router, request).await;
     assert_eq!(h.mailer.sent.lock().unwrap().len(), before);
 }
@@ -640,15 +802,34 @@ async fn forgot_password_answers_the_same_for_unknown_addresses_and_sends_nothin
     register(&h.router, &name).await;
 
     let ghost = format!("{}@nowhere.example", unique("ghost"));
-    let (known, _) = send(&h.router, post_json("/api/v1/auth/forgot-password", json!({ "email": email_of(&name) }))).await;
-    let (unknown, _) = send(&h.router, post_json("/api/v1/auth/forgot-password", json!({ "email": ghost }))).await;
+    let (known, _) = send(
+        &h.router,
+        post_json(
+            "/api/v1/auth/forgot-password",
+            json!({ "email": email_of(&name) }),
+        ),
+    )
+    .await;
+    let (unknown, _) = send(
+        &h.router,
+        post_json("/api/v1/auth/forgot-password", json!({ "email": ghost })),
+    )
+    .await;
     assert_eq!(known, StatusCode::ACCEPTED);
     assert_eq!(unknown, StatusCode::ACCEPTED);
 
     let mut arrived = false;
     for _ in 0..100 {
-        arrived = h.mailer.sent.lock().unwrap().iter().any(|m| m.to == email_of(&name) && m.subject.contains("Reset"));
-        if arrived { break; }
+        arrived = h
+            .mailer
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.to == email_of(&name) && m.subject.contains("Reset"));
+        if arrived {
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(arrived, "reset mail for the real address never arrived");
@@ -660,7 +841,10 @@ async fn forgot_password_answers_the_same_for_unknown_addresses_and_sends_nothin
 async fn reset_sets_a_new_password_unlocks_and_ends_every_session() {
     let h = harness(
         Duration::from_secs(3600),
-        LoginPolicy { max_failed_attempts: 2, lock_secs: 600 },
+        LoginPolicy {
+            max_failed_attempts: 2,
+            lock_secs: 600,
+        },
     )
     .await;
     let name = unique("reset");
@@ -671,32 +855,80 @@ async fn reset_sets_a_new_password_unlocks_and_ends_every_session() {
     for _ in 0..2 {
         login_status(&h.router, &name, "wrong password!").await;
     }
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::UNAUTHORIZED
+    );
 
     h.accounts.process_forgot(&email_of(&name)).await.unwrap();
     let token = h.mailer.last_token_for(&email_of(&name)).unwrap();
 
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/reset-password", json!({ "token": token, "new_password": "short" }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json(
+            "/api/v1/auth/reset-password",
+            json!({ "token": token, "new_password": "short" }),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/reset-password", json!({ "token": token, "new_password": "a brand new passphrase" }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json(
+            "/api/v1/auth/reset-password",
+            json!({ "token": token, "new_password": "a brand new passphrase" }),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    assert_eq!(login_status(&h.router, &name, "a brand new passphrase").await, StatusCode::OK);
-    assert_eq!(login_status(&h.router, &name, PASSWORD).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(refresh(&h.router, &refresh_token).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&h.router, &name, "a brand new passphrase").await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        login_status(&h.router, &name, PASSWORD).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        refresh(&h.router, &refresh_token).await.0,
+        StatusCode::UNAUTHORIZED
+    );
     let (status, _) = send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens)))).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "access token from before the reset must be dead");
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "access token from before the reset must be dead"
+    );
 
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/reset-password", json!({ "token": token, "new_password": "another passphrase!" }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json(
+            "/api/v1/auth/reset-password",
+            json!({ "token": token, "new_password": "another passphrase!" }),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let new_tokens = {
-        let (_, body) = send(&h.router, post_json("/api/v1/auth/login", json!({ "username": name, "password": "a brand new passphrase" }))).await;
+        let (_, body) = send(
+            &h.router,
+            post_json(
+                "/api/v1/auth/login",
+                json!({ "username": name, "password": "a brand new passphrase" }),
+            ),
+        )
+        .await;
         body
     };
-    let (_, me) = send(&h.router, get("/api/v1/users/me", Some(bearer(&new_tokens)))).await;
+    let (_, me) = send(
+        &h.router,
+        get("/api/v1/users/me", Some(bearer(&new_tokens))),
+    )
+    .await;
     assert_eq!(me["email_verified"], true);
 }
 
@@ -713,28 +945,52 @@ async fn a_newer_reset_request_kills_the_older_link_and_expired_links_fail() {
     let second = h.mailer.last_token_for(&email_of(&name)).unwrap();
     assert_ne!(first, second);
 
-    let reset = |token: String| post_json("/api/v1/auth/reset-password", json!({ "token": token, "new_password": "a brand new passphrase" }));
-    assert_eq!(send(&h.router, reset(first)).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(send(&h.router, reset(second)).await.0, StatusCode::NO_CONTENT);
+    let reset = |token: String| {
+        post_json(
+            "/api/v1/auth/reset-password",
+            json!({ "token": token, "new_password": "a brand new passphrase" }),
+        )
+    };
+    assert_eq!(
+        send(&h.router, reset(first)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(&h.router, reset(second)).await.0,
+        StatusCode::NO_CONTENT
+    );
 
     let verify_token = {
         let other = unique("reset3");
         register(&h.router, &other).await;
         wait_for_token(&h.mailer, &email_of(&other)).await
     };
-    assert_eq!(send(&h.router, reset(verify_token)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&h.router, reset(verify_token)).await.0,
+        StatusCode::BAD_REQUEST
+    );
 
     let short = harness_with(
         Duration::from_secs(3600),
         LoginPolicy::default(),
-        AccountSettings { reset_ttl: Duration::from_secs(0), ..AccountSettings::default() },
+        AccountSettings {
+            reset_ttl: Duration::from_secs(0),
+            ..AccountSettings::default()
+        },
     )
     .await;
     let name = unique("reset4");
     register(&short.router, &name).await;
-    short.accounts.process_forgot(&email_of(&name)).await.unwrap();
+    short
+        .accounts
+        .process_forgot(&email_of(&name))
+        .await
+        .unwrap();
     let token = short.mailer.last_token_for(&email_of(&name)).unwrap();
-    assert_eq!(send(&short.router, reset(token)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        send(&short.router, reset(token)).await.0,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]
@@ -744,16 +1000,38 @@ async fn logout_kills_the_access_token_at_once() {
     let name = unique("revoke");
     register(&h.router, &name).await;
     let tokens = login(&h.router, &name).await;
-    assert_eq!(send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens)))).await.0, StatusCode::OK);
+    assert_eq!(
+        send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens))))
+            .await
+            .0,
+        StatusCode::OK
+    );
 
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let (status, _) = send(&h.router, post_json("/api/v1/auth/logout", json!({ "refresh_token": tokens["refresh_token"] }))).await;
+    let (status, _) = send(
+        &h.router,
+        post_json(
+            "/api/v1/auth/logout",
+            json!({ "refresh_token": tokens["refresh_token"] }),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    assert_eq!(send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens)))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens))))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 
     let again = login(&h.router, &name).await;
-    assert_eq!(send(&h.router, get("/api/v1/users/me", Some(bearer(&again)))).await.0, StatusCode::OK);
+    assert_eq!(
+        send(&h.router, get("/api/v1/users/me", Some(bearer(&again))))
+            .await
+            .0,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -765,9 +1043,19 @@ async fn changing_the_password_kills_the_access_token_at_once() {
     let tokens = login(&h.router, &name).await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
-    let mut change = post_json("/api/v1/users/me/password", json!({ "current_password": PASSWORD, "new_password": "a brand new passphrase" }));
-    change.headers_mut().insert("Authorization", bearer(&tokens).parse().unwrap());
+    let mut change = post_json(
+        "/api/v1/users/me/password",
+        json!({ "current_password": PASSWORD, "new_password": "a brand new passphrase" }),
+    );
+    change
+        .headers_mut()
+        .insert("Authorization", bearer(&tokens).parse().unwrap());
     assert_eq!(send(&h.router, change).await.0, StatusCode::NO_CONTENT);
 
-    assert_eq!(send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens)))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&h.router, get("/api/v1/users/me", Some(bearer(&tokens))))
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 }

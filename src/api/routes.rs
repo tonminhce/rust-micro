@@ -14,14 +14,11 @@ pub fn create_router(
     feature_flag_service: Arc<FeatureFlagService>,
     verifier: Arc<TokenVerifier>,
 ) -> Router {
-
     let api = Router::new()
-
         .route(
             "/api/v1/feature_flags",
             get(feature_flags::all).post(feature_flags::create),
         )
-
         .route(
             "/api/v1/feature_flags/{id}",
             get(feature_flags::get)
@@ -31,7 +28,6 @@ pub fn create_router(
         .route_layer(from_fn_with_state(verifier, require_admin));
 
     Router::new()
-
         .route("/", get(health_check::status))
         .merge(api)
         .route_layer(axum::middleware::from_fn(observability::track))

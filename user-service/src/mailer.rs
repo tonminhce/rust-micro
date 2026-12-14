@@ -22,7 +22,6 @@ pub struct SmtpMailer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SmtpTls {
-
     None,
 
     StartTls,
@@ -52,7 +51,6 @@ impl SmtpTls {
 }
 
 impl SmtpMailer {
-
     pub fn new(
         host: &str,
         port: Option<u16>,
@@ -61,7 +59,8 @@ impl SmtpMailer {
         from: &str,
         ca_pem: Option<&[u8]>,
     ) -> Result<Self, AppError> {
-        let bad = |what: &str, e: &dyn std::fmt::Display| AppError::Config(format!("SMTP {what}: {e}"));
+        let bad =
+            |what: &str, e: &dyn std::fmt::Display| AppError::Config(format!("SMTP {what}: {e}"));
 
         let mut builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
             .port(port.unwrap_or_else(|| tls.default_port()));
@@ -88,7 +87,10 @@ impl SmtpMailer {
         }
 
         let from = from.parse().map_err(|e| bad("MAIL_FROM", &e))?;
-        Ok(Self { transport: builder.build(), from })
+        Ok(Self {
+            transport: builder.build(),
+            from,
+        })
     }
 
     pub fn from_env() -> Result<Option<Self>, AppError> {
@@ -97,7 +99,10 @@ impl SmtpMailer {
         };
         let port = env::var("SMTP_PORT")
             .ok()
-            .map(|v| v.parse().map_err(|_| AppError::Config(format!("SMTP_PORT '{v}' invalid"))))
+            .map(|v| {
+                v.parse()
+                    .map_err(|_| AppError::Config(format!("SMTP_PORT '{v}' invalid")))
+            })
             .transpose()?;
         let tls = SmtpTls::parse(&env::var("SMTP_TLS").unwrap_or_else(|_| "starttls".into()))?;
 
@@ -113,13 +118,13 @@ impl SmtpMailer {
         };
         let credentials = env::var("SMTP_USERNAME").ok().zip(password);
 
-        let ca = match env::var("SMTP_CA_FILE") {
-            Ok(path) => Some(
-                std::fs::read(&path)
-                    .map_err(|e| AppError::Config(format!("cannot read SMTP_CA_FILE {path}: {e}")))?,
-            ),
-            Err(_) => None,
-        };
+        let ca =
+            match env::var("SMTP_CA_FILE") {
+                Ok(path) => Some(std::fs::read(&path).map_err(|e| {
+                    AppError::Config(format!("cannot read SMTP_CA_FILE {path}: {e}"))
+                })?),
+                Err(_) => None,
+            };
         let from = env::var("MAIL_FROM").unwrap_or_else(|_| "no-reply@example.com".into());
         Self::new(&host, port, tls, credentials, &from, ca.as_deref()).map(Some)
     }
@@ -168,7 +173,6 @@ pub struct MemoryMailer {
 }
 
 impl MemoryMailer {
-
     pub fn last_token_for(&self, to: &str) -> Option<String> {
         let sent = self.sent.lock().unwrap();
         let mail = sent.iter().rev().find(|m| m.to == to)?;

@@ -4,7 +4,6 @@ use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 #[async_trait]
 pub trait RevocationStore: Send + Sync {
-
     async fn not_before(&self, sub: &str) -> Result<Option<u64>, AuthError>;
 
     async fn revoke_user(&self, sub: &str, cutoff: u64, ttl: Duration) -> Result<(), AuthError>;
@@ -64,7 +63,6 @@ mod redis_store {
     }
 
     impl RedisRevocation {
-
         pub async fn connect(url: &str) -> Result<Self, AuthError> {
             Self::connect_with(url, None, None).await
         }
@@ -74,7 +72,6 @@ mod redis_store {
             password: Option<&str>,
             ca_pem: Option<Vec<u8>>,
         ) -> Result<Self, AuthError> {
-
             #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -88,7 +85,10 @@ mod redis_store {
             let client = match ca_pem {
                 Some(root_cert) => redis::Client::build_with_tls(
                     info,
-                    redis::TlsCertificates { client_tls: None, root_cert: Some(root_cert) },
+                    redis::TlsCertificates {
+                        client_tls: None,
+                        root_cert: Some(root_cert),
+                    },
                 ),
                 None => redis::Client::open(info),
             }
@@ -101,13 +101,17 @@ mod redis_store {
             redis::cmd("PING")
                 .query_async::<String>(&mut probe)
                 .await
-                .map_err(|err| AuthError::Config(format!("Redis rejected the connection: {err}")))?;
+                .map_err(|err| {
+                    AuthError::Config(format!("Redis rejected the connection: {err}"))
+                })?;
             Ok(Self { conn })
         }
 
         pub async fn from_env() -> Result<Option<(Self, bool)>, AuthError> {
             let Ok(url) = std::env::var("REDIS_URL") else {
-                tracing::warn!("REDIS_URL not set: access tokens cannot be revoked before they expire");
+                tracing::warn!(
+                    "REDIS_URL not set: access tokens cannot be revoked before they expire"
+                );
                 return Ok(None);
             };
             let fail_open = std::env::var("REVOCATION_FAIL_OPEN")
@@ -116,16 +120,19 @@ mod redis_store {
 
             let read = |var: &str| -> Result<Option<Vec<u8>>, AuthError> {
                 match std::env::var(var) {
-                    Ok(path) => std::fs::read(&path)
-                        .map(Some)
-                        .map_err(|err| AuthError::Config(format!("cannot read {var} {path}: {err}"))),
+                    Ok(path) => std::fs::read(&path).map(Some).map_err(|err| {
+                        AuthError::Config(format!("cannot read {var} {path}: {err}"))
+                    }),
                     Err(_) => Ok(None),
                 }
             };
             let password = read("REDIS_PASSWORD_FILE")?
                 .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
             let ca = read("REDIS_CA_FILE")?;
-            Ok(Some((Self::connect_with(&url, password.as_deref(), ca).await?, fail_open)))
+            Ok(Some((
+                Self::connect_with(&url, password.as_deref(), ca).await?,
+                fail_open,
+            )))
         }
 
         fn key(sub: &str) -> String {

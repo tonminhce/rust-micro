@@ -35,7 +35,6 @@ pub enum AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-
         let (status, message) = match &self {
             AppError::Database(err) => {
                 tracing::error!("database error: {err}");

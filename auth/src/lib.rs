@@ -63,7 +63,6 @@ impl Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
-
     pub sub: String,
     pub role: Role,
     pub iss: String,
@@ -73,7 +72,6 @@ pub struct Claims {
 }
 
 impl Claims {
-
     pub fn user_id(&self) -> Option<i32> {
         self.sub.parse().ok()
     }
@@ -103,12 +101,11 @@ fn now() -> u64 {
 
 fn pem_from_env(name: &str) -> Result<Vec<u8>, AuthError> {
     if let Ok(inline) = env::var(name) {
-
         return Ok(inline.replace("\\n", "\n").into_bytes());
     }
     let file_var = format!("{name}_FILE");
-    let path = env::var(&file_var)
-        .map_err(|_| AuthError::Config(format!("set {name} or {file_var}")))?;
+    let path =
+        env::var(&file_var).map_err(|_| AuthError::Config(format!("set {name} or {file_var}")))?;
     fs::read(&path).map_err(|err| AuthError::Config(format!("cannot read {path}: {err}")))
 }
 
@@ -201,7 +198,6 @@ struct Revocation {
 }
 
 impl TokenVerifier {
-
     pub fn from_keys(
         keys: &[(String, Vec<u8>)],
         settings: &JwtSettings,
@@ -241,10 +237,9 @@ impl TokenVerifier {
     }
 
     pub fn reload(&self) -> Result<Vec<String>, AuthError> {
-        let dir = self
-            .dir
-            .as_deref()
-            .ok_or_else(|| AuthError::Config("verifier was not built from a key directory".into()))?;
+        let dir = self.dir.as_deref().ok_or_else(|| {
+            AuthError::Config("verifier was not built from a key directory".into())
+        })?;
         let parsed = parse_keys(&read_key_dir(dir)?)?;
         let mut ids: Vec<String> = parsed.keys().cloned().collect();
         ids.sort_unstable();
@@ -261,7 +256,9 @@ impl TokenVerifier {
             let mut last: Vec<String> = Vec::new();
             loop {
                 std::thread::sleep(interval);
-                let Some(verifier) = verifier.upgrade() else { return };
+                let Some(verifier) = verifier.upgrade() else {
+                    return;
+                };
                 match verifier.reload() {
                     Ok(ids) if ids != last => {
                         if !last.is_empty() {
@@ -288,7 +285,13 @@ impl TokenVerifier {
     }
 
     pub fn key_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.keys.read().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
+        let mut ids: Vec<String> = self
+            .keys
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect();
         ids.sort_unstable();
         ids
     }
@@ -312,7 +315,6 @@ impl TokenVerifier {
 }
 
 impl TokenVerifier {
-
     pub async fn verify_active(&self, token: &str) -> Result<Claims, AuthError> {
         let claims = self.verify(token)?;
         let Some(revocation) = &self.revocation else {

@@ -28,14 +28,19 @@ async fn register_succeeds_when_flag_is_enabled() {
     let body = body_json(response).await;
     assert_eq!(body["username"], "alice");
     assert_eq!(body["role"], "user");
-    assert!(body.get("password_hash").is_none(), "hash must never be returned");
+    assert!(
+        body.get("password_hash").is_none(),
+        "hash must never be returned"
+    );
     assert!(body.get("password").is_none());
-    assert_eq!(*flags.asked.lock().unwrap(), vec!["allow_site_registration"]);
+    assert_eq!(
+        *flags.asked.lock().unwrap(),
+        vec!["allow_site_registration"]
+    );
 }
 
 #[tokio::test]
 async fn register_is_forbidden_when_flag_is_disabled() {
-
     let app = app(db_with(vec![]), FakeFlags::new(FlagState::Disabled));
 
     let response = app
@@ -129,7 +134,10 @@ async fn request_id_is_generated_when_missing() {
         .await
         .unwrap();
 
-    let generated = response.headers()["x-request-id"].to_str().unwrap().to_string();
+    let generated = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
     assert!(!generated.is_empty());
     assert_eq!(*flags.request_ids.lock().unwrap(), vec![Some(generated)]);
 }
@@ -298,15 +306,20 @@ async fn wrong_password_and_unknown_user_look_identical() {
 
     assert_eq!(wrong_password.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(unknown_user.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(body_json(wrong_password).await, body_json(unknown_user).await);
+    assert_eq!(
+        body_json(wrong_password).await,
+        body_json(unknown_user).await
+    );
 }
 
 #[tokio::test]
 async fn user_with_empty_stored_hash_cannot_log_in() {
-
     let mut legacy = user(3, "legacy");
     legacy.password_hash = String::new();
-    let app = app(db_with_exec(vec![vec![legacy]]), FakeFlags::new(FlagState::Enabled));
+    let app = app(
+        db_with_exec(vec![vec![legacy]]),
+        FakeFlags::new(FlagState::Enabled),
+    );
 
     let response = app
         .oneshot(post_json(
@@ -365,7 +378,6 @@ async fn changing_password_requires_a_token() {
 
 #[tokio::test]
 async fn weak_new_password_is_rejected_before_touching_the_database() {
-
     let app = app(db_with(vec![]), FakeFlags::new(FlagState::Enabled));
     let mut request = post_json(
         "/api/v1/users/me/password",
@@ -389,11 +401,17 @@ async fn service_tokens_cannot_act_as_users() {
 
     let me = app
         .clone()
-        .oneshot(get("/api/v1/users/me", Some(format!("Bearer {service_token}"))))
+        .oneshot(get(
+            "/api/v1/users/me",
+            Some(format!("Bearer {service_token}")),
+        ))
         .await
         .unwrap();
     let list = app
-        .oneshot(get("/api/v1/users", Some(format!("Bearer {service_token}"))))
+        .oneshot(get(
+            "/api/v1/users",
+            Some(format!("Bearer {service_token}")),
+        ))
         .await
         .unwrap();
 

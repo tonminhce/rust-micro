@@ -56,7 +56,8 @@ impl UserService {
         }
 
         let password_hash = password::hash_async(input.password).await?;
-        self.insert(username, email, password_hash, Role::User, false).await
+        self.insert(username, email, password_hash, Role::User, false)
+            .await
     }
 
     pub async fn ensure_admin(
@@ -74,8 +75,14 @@ impl UserService {
             return Ok(());
         }
         let password_hash = password::hash_async(password.to_string()).await?;
-        self.insert(username.into(), email.into(), password_hash, Role::Admin, true)
-            .await?;
+        self.insert(
+            username.into(),
+            email.into(),
+            password_hash,
+            Role::Admin,
+            true,
+        )
+        .await?;
         tracing::info!("bootstrap admin '{username}' created");
         Ok(())
     }
@@ -99,18 +106,22 @@ impl UserService {
             email_verified: Set(email_verified),
         };
 
-        new_user.insert(&self.db).await.map_err(|err| {
-            match err.sql_err() {
+        new_user
+            .insert(&self.db)
+            .await
+            .map_err(|err| match err.sql_err() {
                 Some(SqlErr::UniqueConstraintViolation(_)) => {
                     AppError::Conflict("username or email already exists".into())
                 }
                 _ => AppError::Database(err),
-            }
-        })
+            })
     }
 
     pub async fn list(&self) -> Result<Vec<User>, AppError> {
-        Users::find().all(&self.db).await.map_err(AppError::Database)
+        Users::find()
+            .all(&self.db)
+            .await
+            .map_err(AppError::Database)
     }
 
     pub async fn get(&self, id: i32) -> Result<User, AppError> {

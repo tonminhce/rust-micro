@@ -15,8 +15,8 @@ use user_service::{
     api::{routes::create_router, state::AppState},
     clients::feature_flags::FeatureFlagClient,
     error::AppError,
-    models::{refresh_token, user},
     mailer::MemoryMailer,
+    models::{refresh_token, user},
     password,
     services::{
         account_service::{AccountService, AccountSettings},
@@ -114,13 +114,15 @@ pub fn db_with_exec(rows: Vec<Vec<user::Model>>) -> DatabaseConnection {
 
 pub fn app_with(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {
     let issuer = Arc::new(testing::issuer(Duration::from_secs(900)));
-    let auth = Arc::new(AuthService::new(
+    let auth = Arc::new(
+        AuthService::new(
             db.clone(),
             issuer,
             Duration::from_secs(3600),
             LoginPolicy::default(),
         )
-        .unwrap());
+        .unwrap(),
+    );
     let users = Arc::new(UserService::new(db.clone(), flags));
     let accounts = Arc::new(AccountService::new(
         db,
@@ -128,7 +130,14 @@ pub fn app_with(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {
         auth.clone(),
         AccountSettings::default(),
     ));
-    create_router(AppState { users, auth, accounts }, testing::verifier())
+    create_router(
+        AppState {
+            users,
+            auth,
+            accounts,
+        },
+        testing::verifier(),
+    )
 }
 
 pub fn app(db: DatabaseConnection, flags: Arc<FakeFlags>) -> Router {

@@ -7,7 +7,8 @@ use feature_flags_proto::{
 };
 use jwt_auth::{grpc::ServiceAuthInterceptor, testing, Role};
 use rust_microservice_starter_kit::{
-    grpc::FeatureFlagsGrpc, models::feature_flags, services::feature_flag_service::FeatureFlagService,
+    grpc::FeatureFlagsGrpc, models::feature_flags,
+    services::feature_flag_service::FeatureFlagService,
 };
 use std::{sync::Arc, time::Duration};
 use tonic::{Code, Request};
@@ -36,9 +37,13 @@ async fn serve() -> String {
 }
 
 fn request_with(authorization: Option<String>) -> Request<GetFlagRequest> {
-    let mut request = Request::new(GetFlagRequest { name: "beta".into() });
+    let mut request = Request::new(GetFlagRequest {
+        name: "beta".into(),
+    });
     if let Some(value) = authorization {
-        request.metadata_mut().insert("authorization", value.parse().unwrap());
+        request
+            .metadata_mut()
+            .insert("authorization", value.parse().unwrap());
     }
     request
 }
@@ -54,7 +59,10 @@ async fn calls_without_credentials_are_rejected() {
 async fn end_user_tokens_cannot_call_the_internal_api() {
     let mut client = FeatureFlagsClient::connect(serve().await).await.unwrap();
     let admin = format!("Bearer {}", testing::token(1, Role::Admin));
-    let status = client.get_flag(request_with(Some(admin))).await.unwrap_err();
+    let status = client
+        .get_flag(request_with(Some(admin)))
+        .await
+        .unwrap_err();
     assert_eq!(status.code(), Code::PermissionDenied);
 }
 

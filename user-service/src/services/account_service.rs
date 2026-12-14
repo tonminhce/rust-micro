@@ -15,7 +15,6 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct AccountSettings {
-
     pub base_url: String,
     pub verify_ttl: Duration,
     pub reset_ttl: Duration,
@@ -56,14 +55,21 @@ impl AccountService {
         auth: Arc<AuthService>,
         settings: AccountSettings,
     ) -> Self {
-        Self { db, mailer, auth, settings }
+        Self {
+            db,
+            mailer,
+            auth,
+            settings,
+        }
     }
 
     pub async fn send_verification(&self, user: &User) -> Result<(), AppError> {
         if user.email_verified {
             return Ok(());
         }
-        let token = self.new_token(user.id, KIND_VERIFY, self.settings.verify_ttl).await?;
+        let token = self
+            .new_token(user.id, KIND_VERIFY, self.settings.verify_ttl)
+            .await?;
         let body = format!(
             "Hello {name},\n\nconfirm your e-mail address by sending this token to \
              POST {base}/api/v1/auth/verify-email (JSON: {{\"token\": \"...\"}}), or open:\n\n\
@@ -73,7 +79,9 @@ impl AccountService {
             base = self.settings.base_url,
             hours = self.settings.verify_ttl.as_secs() / 3600,
         );
-        self.mailer.send(&user.email, "Confirm your e-mail address", &body).await
+        self.mailer
+            .send(&user.email, "Confirm your e-mail address", &body)
+            .await
     }
 
     pub async fn resend_verification(&self, user_id: i32) -> Result<(), AppError> {
@@ -111,7 +119,9 @@ impl AccountService {
         else {
             return Ok(());
         };
-        let token = self.new_token(user.id, KIND_RESET, self.settings.reset_ttl).await?;
+        let token = self
+            .new_token(user.id, KIND_RESET, self.settings.reset_ttl)
+            .await?;
         let body = format!(
             "Hello {name},\n\nsomeone asked to reset your password. To choose a new one, send \
              this token with the new password to POST {base}/api/v1/auth/reset-password \
@@ -124,11 +134,12 @@ impl AccountService {
             base = self.settings.base_url,
             minutes = self.settings.reset_ttl.as_secs() / 60,
         );
-        self.mailer.send(&user.email, "Reset your password", &body).await
+        self.mailer
+            .send(&user.email, "Reset your password", &body)
+            .await
     }
 
     pub async fn reset_password(&self, token: &str, new_password: &str) -> Result<(), AppError> {
-
         password::validate_new(new_password)?;
         let row = self.consume_token(token, KIND_RESET).await?;
         self.auth.set_password(row.user_id, new_password).await?;

@@ -4,8 +4,8 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use rust_microservice_starter_kit::models::feature_flags::Model as FeatureFlag;
 use jwt_auth::{testing, Role};
+use rust_microservice_starter_kit::models::feature_flags::Model as FeatureFlag;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -148,12 +148,23 @@ async fn flag_management_requires_authentication() {
         ("PATCH", "/api/v1/feature_flags/new_flag"),
         ("DELETE", "/api/v1/feature_flags/new_flag"),
     ] {
-        let app = feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
+        let app =
+            feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
         let response = app
-            .oneshot(Request::builder().method(method).uri(uri).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{method} {uri}");
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {uri}"
+        );
     }
 }
 
@@ -166,7 +177,8 @@ async fn plain_users_cannot_manage_flags() {
         ("PATCH", "/api/v1/feature_flags/new_flag"),
         ("DELETE", "/api/v1/feature_flags/new_flag"),
     ] {
-        let app = feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
+        let app =
+            feature_flag_mock::create_test_app(feature_flag_mock::create_feature_flag_service());
         let response = app
             .oneshot(
                 Request::builder()

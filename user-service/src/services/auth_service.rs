@@ -4,8 +4,8 @@ use crate::models::user::{self, Entity as Users, Model as User};
 use crate::{password, tokens};
 use jwt_auth::{RevocationStore, Role, TokenIssuer};
 use sea_orm::{
-    sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection,
-    DbBackend, EntityTrait, NotSet, QueryFilter, Set, Statement, TransactionTrait,
+    sea_query::Expr, ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend,
+    EntityTrait, NotSet, QueryFilter, Set, Statement, TransactionTrait,
 };
 use serde::Serialize;
 use std::{
@@ -106,7 +106,8 @@ impl AuthService {
                 if user.failed_attempts > 0 || user.locked_until > 0 {
                     self.clear_failures(user.id).await?;
                 }
-                self.issue_pair(&self.db, &user, tokens::new_family_id()?).await
+                self.issue_pair(&self.db, &user, tokens::new_family_id()?)
+                    .await
             }
             Some(user) => {
                 self.register_failure(user.id).await?;
@@ -193,7 +194,9 @@ impl AuthService {
         }
         if !matches {
             self.register_failure(user.id).await?;
-            return Err(AppError::Unauthorized("current password is incorrect".into()));
+            return Err(AppError::Unauthorized(
+                "current password is incorrect".into(),
+            ));
         }
 
         self.set_password(user.id, new_password).await

@@ -16,7 +16,6 @@ pub async fn create(
     headers: HeaderMap,
     Json(input): Json<NewUser>,
 ) -> Result<(StatusCode, Json<UserResponse>), AppError> {
-
     let request_id = headers
         .get(REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok());
@@ -55,7 +54,9 @@ pub async fn get(
     Path(id): Path<i32>,
 ) -> Result<Json<UserResponse>, AppError> {
     if claims.role != Role::Admin && claims.user_id() != Some(id) {
-        return Err(AppError::Forbidden("you can only read your own user".into()));
+        return Err(AppError::Forbidden(
+            "you can only read your own user".into(),
+        ));
     }
     state.users.get(id).await.map(|user| Json(user.into()))
 }

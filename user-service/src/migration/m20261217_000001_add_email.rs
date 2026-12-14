@@ -40,7 +40,11 @@ impl MigrationTrait for Migration {
                             .not_null()
                             .unique_key(),
                     )
-                    .col(ColumnDef::new(EmailTokens::ExpiresAt).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(EmailTokens::ExpiresAt)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(EmailTokens::Used)
                             .boolean()

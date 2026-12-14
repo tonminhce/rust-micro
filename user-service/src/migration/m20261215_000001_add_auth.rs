@@ -6,13 +6,22 @@ pub struct Migration;
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-
         manager
             .alter_table(
                 Table::alter()
                     .table(Users::Table)
-                    .add_column(ColumnDef::new(Users::PasswordHash).string().not_null().default(""))
-                    .add_column(ColumnDef::new(Users::Role).string().not_null().default("user"))
+                    .add_column(
+                        ColumnDef::new(Users::PasswordHash)
+                            .string()
+                            .not_null()
+                            .default(""),
+                    )
+                    .add_column(
+                        ColumnDef::new(Users::Role)
+                            .string()
+                            .not_null()
+                            .default("user"),
+                    )
                     .to_owned(),
             )
             .await?;
@@ -31,14 +40,17 @@ impl MigrationTrait for Migration {
                     )
                     .col(ColumnDef::new(RefreshTokens::UserId).integer().not_null())
                     .col(ColumnDef::new(RefreshTokens::FamilyId).string().not_null())
-
                     .col(
                         ColumnDef::new(RefreshTokens::TokenHash)
                             .string()
                             .not_null()
                             .unique_key(),
                     )
-                    .col(ColumnDef::new(RefreshTokens::ExpiresAt).big_integer().not_null())
+                    .col(
+                        ColumnDef::new(RefreshTokens::ExpiresAt)
+                            .big_integer()
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(RefreshTokens::Revoked)
                             .boolean()

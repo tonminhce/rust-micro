@@ -7,12 +7,10 @@ use axum::{
     Router,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
-use jwt_auth::{
-    authenticate, require_admin, testing, Claims, JwtSettings, Role, TokenVerifier,
-};
 use jwt_auth::grpc::ServiceAuthInterceptor;
-use tonic::{service::Interceptor, Code, Request as GrpcRequest};
+use jwt_auth::{authenticate, require_admin, testing, Claims, JwtSettings, Role, TokenVerifier};
 use std::time::Duration;
+use tonic::{service::Interceptor, Code, Request as GrpcRequest};
 use tower::ServiceExt;
 
 fn claims(role: Role, exp_offset: i64) -> Claims {
@@ -47,8 +45,9 @@ fn round_trip_keeps_subject_and_role() {
 
 #[test]
 fn expired_token_is_rejected() {
-
-    assert!(testing::verifier().verify(&sign(&claims(Role::User, -3600))).is_err());
+    assert!(testing::verifier()
+        .verify(&sign(&claims(Role::User, -3600)))
+        .is_err());
 }
 
 #[test]
@@ -74,7 +73,6 @@ fn tampered_payload_is_rejected() {
 
 #[test]
 fn hs256_token_signed_with_the_public_key_is_rejected() {
-
     let forged = encode(
         &Header::new(Algorithm::HS256),
         &claims(Role::Admin, 600),
@@ -86,7 +84,6 @@ fn hs256_token_signed_with_the_public_key_is_rejected() {
 
 #[test]
 fn unsigned_none_token_is_rejected() {
-
     let none = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxIiwicm9sZSI6ImFkbWluIiwiaXNzIjoidGVzdC1pc3N1ZXIiLCJhdWQiOiJ0ZXN0LWF1ZGllbmNlIiwiaWF0IjoxLCJleHAiOjk5OTk5OTk5OTl9.";
     assert!(testing::verifier().verify(none).is_err());
 }
@@ -116,8 +113,14 @@ fn verifier_needs_at_least_one_key() {
 fn both_keys() -> TokenVerifier {
     TokenVerifier::from_keys(
         &[
-            (testing::KID.into(), testing::TEST_PUBLIC_KEY.as_bytes().to_vec()),
-            (testing::KID_2.into(), testing::TEST_PUBLIC_KEY_2.as_bytes().to_vec()),
+            (
+                testing::KID.into(),
+                testing::TEST_PUBLIC_KEY.as_bytes().to_vec(),
+            ),
+            (
+                testing::KID_2.into(),
+                testing::TEST_PUBLIC_KEY_2.as_bytes().to_vec(),
+            ),
         ],
         &testing::settings(),
     )
@@ -127,8 +130,12 @@ fn both_keys() -> TokenVerifier {
 #[test]
 fn during_rotation_tokens_from_old_and_new_keys_both_verify() {
     let verifier = both_keys();
-    let old = testing::issuer(Duration::from_secs(900)).issue("1", Role::User).unwrap();
-    let new = testing::issuer_2(Duration::from_secs(900)).issue("1", Role::User).unwrap();
+    let old = testing::issuer(Duration::from_secs(900))
+        .issue("1", Role::User)
+        .unwrap();
+    let new = testing::issuer_2(Duration::from_secs(900))
+        .issue("1", Role::User)
+        .unwrap();
     assert!(verifier.verify(&old).is_ok());
     assert!(verifier.verify(&new).is_ok());
     assert_eq!(verifier.key_ids(), vec!["test-1", "test-2"]);
@@ -136,15 +143,18 @@ fn during_rotation_tokens_from_old_and_new_keys_both_verify() {
 
 #[test]
 fn after_rotation_a_removed_key_stops_working() {
-    let old = testing::issuer(Duration::from_secs(900)).issue("1", Role::User).unwrap();
+    let old = testing::issuer(Duration::from_secs(900))
+        .issue("1", Role::User)
+        .unwrap();
 
     assert!(testing::verifier_2().verify(&old).is_err());
 }
 
 #[test]
 fn a_token_cannot_claim_a_kid_it_was_not_signed_with() {
-
-    let forged = testing::issuer_2(Duration::from_secs(900)).issue("1", Role::Admin).unwrap();
+    let forged = testing::issuer_2(Duration::from_secs(900))
+        .issue("1", Role::Admin)
+        .unwrap();
     let mut parts: Vec<&str> = forged.split('.').collect();
     let header_with_kid1 = "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QtMSJ9";
     parts[0] = header_with_kid1;
@@ -163,12 +173,20 @@ fn tokens_without_a_kid_are_rejected() {
     assert!(testing::verifier().verify(&no_kid).is_err());
 }
 
-fn call_with(interceptor: &mut ServiceAuthInterceptor, authorization: Option<String>) -> Result<(), Code> {
+fn call_with(
+    interceptor: &mut ServiceAuthInterceptor,
+    authorization: Option<String>,
+) -> Result<(), Code> {
     let mut request = GrpcRequest::new(());
     if let Some(value) = authorization {
-        request.metadata_mut().insert("authorization", value.parse().unwrap());
+        request
+            .metadata_mut()
+            .insert("authorization", value.parse().unwrap());
     }
-    interceptor.call(request).map(|_| ()).map_err(|status| status.code())
+    interceptor
+        .call(request)
+        .map(|_| ())
+        .map_err(|status| status.code())
 }
 
 #[test]
@@ -178,14 +196,26 @@ fn grpc_interceptor_accepts_only_service_tokens() {
         .issue_service("user-service", Duration::from_secs(60))
         .unwrap();
 
-    assert_eq!(call_with(&mut interceptor, None), Err(Code::Unauthenticated));
-    assert_eq!(call_with(&mut interceptor, Some("Bearer nope".into())), Err(Code::Unauthenticated));
+    assert_eq!(
+        call_with(&mut interceptor, None),
+        Err(Code::Unauthenticated)
+    );
+    assert_eq!(
+        call_with(&mut interceptor, Some("Bearer nope".into())),
+        Err(Code::Unauthenticated)
+    );
 
     assert_eq!(
-        call_with(&mut interceptor, Some(format!("Bearer {}", testing::token(1, Role::Admin)))),
+        call_with(
+            &mut interceptor,
+            Some(format!("Bearer {}", testing::token(1, Role::Admin)))
+        ),
         Err(Code::PermissionDenied)
     );
-    assert_eq!(call_with(&mut interceptor, Some(format!("Bearer {service}"))), Ok(()));
+    assert_eq!(
+        call_with(&mut interceptor, Some(format!("Bearer {service}"))),
+        Ok(())
+    );
 }
 
 #[test]
@@ -196,7 +226,11 @@ fn service_tokens_are_not_users_and_not_admins() {
     let claims = testing::verifier().verify(&token).unwrap();
     assert_eq!(claims.role, Role::Service);
     assert_eq!(claims.user_id(), None);
-    assert_eq!(Role::parse("service"), None, "service must not be a valid user role");
+    assert_eq!(
+        Role::parse("service"),
+        None,
+        "service must not be a valid user role"
+    );
 }
 
 #[tokio::test]
@@ -204,7 +238,10 @@ async fn service_tokens_cannot_use_admin_routes() {
     let token = testing::issuer(Duration::from_secs(900))
         .issue_service("user-service", Duration::from_secs(60))
         .unwrap();
-    assert_eq!(status("/admin", Some(format!("Bearer {token}"))).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        status("/admin", Some(format!("Bearer {token}"))).await,
+        StatusCode::FORBIDDEN
+    );
 }
 
 fn app() -> Router {
@@ -236,8 +273,14 @@ async fn status(uri: &str, authorization: Option<String>) -> StatusCode {
 #[tokio::test]
 async fn middleware_requires_a_valid_bearer_token() {
     assert_eq!(status("/me", None).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(status("/me", Some("Bearer nope".into())).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(status("/me", Some("Basic abc".into())).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        status("/me", Some("Bearer nope".into())).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        status("/me", Some("Basic abc".into())).await,
+        StatusCode::UNAUTHORIZED
+    );
     let ok = format!("Bearer {}", testing::token(7, Role::User));
     assert_eq!(status("/me", Some(ok)).await, StatusCode::OK);
 }
@@ -260,7 +303,9 @@ fn reload_picks_up_new_keys_and_keeps_old_ones_on_errors() {
 
     let verifier = TokenVerifier::from_dir(&dir, &testing::settings()).unwrap();
     let t1 = testing::token(1, Role::User);
-    let t2 = testing::issuer_2(Duration::from_secs(900)).issue("2", Role::User).unwrap();
+    let t2 = testing::issuer_2(Duration::from_secs(900))
+        .issue("2", Role::User)
+        .unwrap();
     assert!(verifier.verify(&t1).is_ok());
     assert!(verifier.verify(&t2).is_err(), "second key not trusted yet");
 
@@ -310,12 +355,24 @@ async fn tokens_issued_before_the_cutoff_are_revoked_and_later_ones_are_not() {
     let token = testing::token(7, Role::User);
     assert!(verifier.verify_active(&token).await.is_ok());
 
-    store.revoke_user("7", now() + 5, Duration::from_secs(60)).await.unwrap();
-    assert!(matches!(verifier.verify_active(&token).await, Err(AuthError::InvalidToken)));
+    store
+        .revoke_user("7", now() + 5, Duration::from_secs(60))
+        .await
+        .unwrap();
+    assert!(matches!(
+        verifier.verify_active(&token).await,
+        Err(AuthError::InvalidToken)
+    ));
 
-    assert!(verifier.verify_active(&testing::token(8, Role::User)).await.is_ok());
+    assert!(verifier
+        .verify_active(&testing::token(8, Role::User))
+        .await
+        .is_ok());
 
-    store.revoke_user("7", 1, Duration::from_secs(60)).await.unwrap();
+    store
+        .revoke_user("7", 1, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert!(verifier.verify_active(&token).await.is_err());
 }
 
@@ -325,7 +382,10 @@ async fn cutoff_equal_to_iat_does_not_revoke_so_a_login_right_after_a_reset_work
     let verifier = testing::verifier_with_revocation(store.clone(), false);
     let token = testing::token(7, Role::User);
     let claims = verifier.verify(&token).unwrap();
-    store.revoke_user("7", claims.iat, Duration::from_secs(60)).await.unwrap();
+    store
+        .revoke_user("7", claims.iat, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert!(verifier.verify_active(&token).await.is_ok());
 }
 
@@ -362,10 +422,16 @@ async fn middleware_answers_503_when_the_store_is_down_and_fail_closed() {
         .route_layer(from_fn_with_state(verifier, authenticate));
     let request = Request::builder()
         .uri("/x")
-        .header("Authorization", format!("Bearer {}", testing::token(1, Role::User)))
+        .header(
+            "Authorization",
+            format!("Bearer {}", testing::token(1, Role::User)),
+        )
         .body(Body::empty())
         .unwrap();
-    assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        app.oneshot(request).await.unwrap().status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
 }
 
 #[cfg(feature = "redis")]
@@ -378,16 +444,28 @@ async fn redis_store_shares_revocations_between_connections_and_expires_them() {
     let sub = format!("u{}", now());
 
     assert_eq!(reader.not_before(&sub).await.unwrap(), None);
-    writer.revoke_user(&sub, 100, Duration::from_secs(60)).await.unwrap();
+    writer
+        .revoke_user(&sub, 100, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert_eq!(reader.not_before(&sub).await.unwrap(), Some(100));
 
-    writer.revoke_user(&sub, 50, Duration::from_secs(60)).await.unwrap();
+    writer
+        .revoke_user(&sub, 50, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert_eq!(reader.not_before(&sub).await.unwrap(), Some(100));
-    writer.revoke_user(&sub, 200, Duration::from_secs(60)).await.unwrap();
+    writer
+        .revoke_user(&sub, 200, Duration::from_secs(60))
+        .await
+        .unwrap();
     assert_eq!(reader.not_before(&sub).await.unwrap(), Some(200));
 
     let short = format!("{sub}-short");
-    writer.revoke_user(&short, 1, Duration::from_secs(1)).await.unwrap();
+    writer
+        .revoke_user(&short, 1, Duration::from_secs(1))
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(2200)).await;
     assert_eq!(reader.not_before(&short).await.unwrap(), None);
 }
@@ -395,7 +473,9 @@ async fn redis_store_shares_revocations_between_connections_and_expires_them() {
 #[cfg(feature = "redis")]
 #[tokio::test]
 async fn unreachable_redis_is_a_startup_error() {
-    assert!(jwt_auth::RedisRevocation::connect("redis://127.0.0.1:1").await.is_err());
+    assert!(jwt_auth::RedisRevocation::connect("redis://127.0.0.1:1")
+        .await
+        .is_err());
 }
 
 #[cfg(feature = "redis")]
@@ -411,68 +491,111 @@ mod redis_tls {
         missing
     }
 
-    fn url() -> String { std::env::var("TEST_REDIS_TLS_URL").expect("TEST_REDIS_TLS_URL") }
-    fn ca() -> Vec<u8> { std::fs::read(std::env::var("TEST_REDIS_CA_FILE").expect("TEST_REDIS_CA_FILE")).unwrap() }
-    fn pass() -> String { std::env::var("TEST_REDIS_PASSWORD").expect("TEST_REDIS_PASSWORD") }
+    fn url() -> String {
+        std::env::var("TEST_REDIS_TLS_URL").expect("TEST_REDIS_TLS_URL")
+    }
+    fn ca() -> Vec<u8> {
+        std::fs::read(std::env::var("TEST_REDIS_CA_FILE").expect("TEST_REDIS_CA_FILE")).unwrap()
+    }
+    fn pass() -> String {
+        std::env::var("TEST_REDIS_PASSWORD").expect("TEST_REDIS_PASSWORD")
+    }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn tls_with_private_ca_and_password_works() {
-        if skip() { return; }
-        let store = RedisRevocation::connect_with(&url(), Some(&pass()), Some(ca())).await.unwrap();
-        store.revoke_user("tls-user", 42, Duration::from_secs(30)).await.unwrap();
+        if skip() {
+            return;
+        }
+        let store = RedisRevocation::connect_with(&url(), Some(&pass()), Some(ca()))
+            .await
+            .unwrap();
+        store
+            .revoke_user("tls-user", 42, Duration::from_secs(30))
+            .await
+            .unwrap();
         assert_eq!(store.not_before("tls-user").await.unwrap(), Some(42));
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn password_inside_the_url_works_too() {
-        if skip() { return; }
+        if skip() {
+            return;
+        }
         let with_pw = url().replacen("rediss://", &format!("rediss://:{}@", pass()), 1);
-        assert!(RedisRevocation::connect_with(&with_pw, None, Some(ca())).await.is_ok());
+        assert!(RedisRevocation::connect_with(&with_pw, None, Some(ca()))
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn missing_or_wrong_password_is_refused() {
-        if skip() { return; }
-        assert!(RedisRevocation::connect_with(&url(), None, Some(ca())).await.is_err());
-        assert!(RedisRevocation::connect_with(&url(), Some("wrong"), Some(ca())).await.is_err());
+        if skip() {
+            return;
+        }
+        assert!(RedisRevocation::connect_with(&url(), None, Some(ca()))
+            .await
+            .is_err());
+        assert!(
+            RedisRevocation::connect_with(&url(), Some("wrong"), Some(ca()))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn untrusted_certificate_is_refused() {
-        if skip() { return; }
+        if skip() {
+            return;
+        }
 
-        assert!(RedisRevocation::connect_with(&url(), Some(&pass()), None).await.is_err());
+        assert!(RedisRevocation::connect_with(&url(), Some(&pass()), None)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn certificate_for_another_hostname_is_refused() {
-        if skip() { return; }
+        if skip() {
+            return;
+        }
         let by_ip = url().replace("localhost", "127.0.0.1");
-        assert!(RedisRevocation::connect_with(&by_ip, Some(&pass()), Some(ca())).await.is_err());
+        assert!(
+            RedisRevocation::connect_with(&by_ip, Some(&pass()), Some(ca()))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn plain_text_connection_to_the_tls_port_is_refused() {
-        if skip() { return; }
+        if skip() {
+            return;
+        }
         let plain = url().replacen("rediss://", "redis://", 1);
-        assert!(RedisRevocation::connect_with(&plain, Some(&pass()), None).await.is_err());
+        assert!(RedisRevocation::connect_with(&plain, Some(&pass()), None)
+            .await
+            .is_err());
     }
 
     #[tokio::test]
     #[ignore = "needs TLS Redis"]
     async fn errors_never_contain_the_password() {
-        if skip() { return; }
+        if skip() {
+            return;
+        }
         let secret = pass();
         let with_pw = url().replacen("rediss://", &format!("rediss://:{secret}@"), 1);
 
         let bad = with_pw.replace("localhost:", "localhost-nonexistent.invalid:");
-        let Err(err) = RedisRevocation::connect(&bad).await else { panic!("should fail") };
+        let Err(err) = RedisRevocation::connect(&bad).await else {
+            panic!("should fail")
+        };
         assert!(!err.to_string().contains(&secret), "{err}");
     }
 }

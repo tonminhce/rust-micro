@@ -14,8 +14,8 @@ use crate::api::{routes::create_router, state::AppState};
 use crate::clients::feature_flags::GrpcFeatureFlagClient;
 use crate::config::Config;
 use crate::error::AppError;
-use crate::migration::Migrator;
 use crate::mailer::{DisabledMailer, Mailer, SmtpMailer};
+use crate::migration::Migrator;
 use crate::services::{
     account_service::{AccountService, AccountSettings},
     auth_service::AuthService,
@@ -27,7 +27,6 @@ use sea_orm_migration::MigratorTrait;
 use std::{sync::Arc, time::Duration};
 
 pub async fn build_app(config: &Config) -> Result<Router, AppError> {
-
     let issuer = Arc::new(TokenIssuer::from_env().map_err(|e| AppError::Config(e.to_string()))?);
     let mut verifier = TokenVerifier::from_env().map_err(|e| AppError::Config(e.to_string()))?;
 
@@ -41,7 +40,10 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
     let verifier = Arc::new(verifier);
 
     verifier.watch_dir(std::time::Duration::from_secs(
-        std::env::var("JWT_KEYS_RELOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(30),
+        std::env::var("JWT_KEYS_RELOAD_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(30),
     ));
 
     let db = db::connect(&config.database_url).await?;
@@ -93,8 +95,17 @@ pub async fn build_app(config: &Config) -> Result<Router, AppError> {
         Duration::from_secs(config.purge_interval_secs),
     );
 
-    Ok(create_router(AppState { users, auth, accounts }, verifier)
-        .merge(observability::metrics_router(observability::install_metrics())))
+    Ok(create_router(
+        AppState {
+            users,
+            auth,
+            accounts,
+        },
+        verifier,
+    )
+    .merge(observability::metrics_router(
+        observability::install_metrics(),
+    )))
 }
 
 fn spawn_purge_task(auth: Arc<AuthService>, accounts: Arc<AccountService>, every: Duration) {
